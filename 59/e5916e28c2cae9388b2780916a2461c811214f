@@ -1,0 +1,21 @@
+src/routes/logout/+server.ts
+  s_f408b818a89ac5::t_4a9b8ac7a7e4b1 1,4-5
+worker-configuration.d.ts
+  s_f408b818a89ac5::t_2685d30c9eb8f2 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "59e5916e28c2cae9388b2780916a2461c811214f",
+  "prompts": {},
+  "sessions": {
+    "s_f408b818a89ac5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_f5b9034e5ffe8tRmYVVP7TP32e",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "francisca <francisca@cloudflare.com>"
+    }
+  }
+}

@@ -1,0 +1,37 @@
+.gitignore
+  s_9eae30ba3ed6d8::t_e0a9f7f8a19b40 18-19
+src/app.d.ts
+  s_9eae30ba3ed6d8::t_a6836056694213 6-9
+src/hooks.server.ts
+  s_9eae30ba3ed6d8::t_3bd106d7540aa0 1-22
+src/lib/server/auth.ts
+  s_f408b818a89ac5::t_6ef699bd5ef26f 1-90
+src/routes/logout/+server.ts
+  s_9eae30ba3ed6d8::t_012267874d6b39 1-7
+worker-configuration.d.ts
+  s_f408b818a89ac5::t_a7ac2819621ad1 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "e2a7818ad9e9115f2c5015c3a2d77817909e40a9",
+  "prompts": {},
+  "sessions": {
+    "s_9eae30ba3ed6d8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_f5ac91fddffeenlzRFy8kWWdDd",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "francisca <francisca@cloudflare.com>"
+    },
+    "s_f408b818a89ac5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_f5b9034e5ffe8tRmYVVP7TP32e",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "francisca <francisca@cloudflare.com>"
+    }
+  }
+}

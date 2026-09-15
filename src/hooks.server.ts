@@ -7,16 +7,14 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const config = getAuthConfig(event.platform);
 	if (!config) return new Response('Tack authentication is not configured.', { status: 503 });
 
-	const authenticated = await verifySessionToken(
-		event.cookies.get(sessionCookie),
-		config.sessionSecret
-	);
-	if (!authenticated) {
+	const userId = await verifySessionToken(event.cookies.get(sessionCookie), config);
+	if (!userId) {
 		if (event.url.pathname.startsWith('/api/')) {
 			return new Response('Unauthorized', { status: 401 });
 		}
 		redirect(303, '/login');
 	}
 
+	event.locals.userId = userId;
 	return resolve(event);
 };

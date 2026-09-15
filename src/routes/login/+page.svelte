@@ -1,7 +1,14 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import type { ActionData } from './$types';
 
 	let { form }: { form: ActionData } = $props();
+
+	onMount(() => {
+		const channel = new BroadcastChannel('tack-account');
+		channel.postMessage({ userId: null });
+		return () => channel.close();
+	});
 </script>
 
 <svelte:head>
@@ -19,10 +26,20 @@
 		<div class="intro">
 			<p class="eyebrow">Private workspace</p>
 			<h1 id="login-title">Your boards are waiting.</h1>
-			<p>Enter your workspace password to continue.</p>
+			<p>Sign in to continue to your workspace.</p>
 		</div>
 
 		<form method="POST">
+			<label for="username">Username</label>
+			<input
+				id="username"
+				name="username"
+				type="text"
+				autocomplete="username"
+				value={form?.username ?? ''}
+				required
+				aria-invalid={form?.incorrect ? 'true' : undefined}
+			/>
 			<label for="password">Password</label>
 			<input
 				id="password"
@@ -33,14 +50,16 @@
 				aria-invalid={form?.incorrect ? 'true' : undefined}
 			/>
 			{#if form?.incorrect}
-				<p class="form-error">That password is not correct.</p>
+				<p class="form-error">That username or password is not correct.</p>
+			{:else if form?.rateLimited}
+				<p class="form-error">Too many attempts. Try again in a few minutes.</p>
 			{:else if form?.unavailable}
 				<p class="form-error">Authentication has not been configured yet.</p>
 			{/if}
 			<button type="submit">Open workspace</button>
 		</form>
 
-		<p class="privacy">One private workspace. No shared links.</p>
+		<p class="privacy">Every account has its own private workspace.</p>
 	</section>
 </main>
 

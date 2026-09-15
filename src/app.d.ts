@@ -2,9 +2,13 @@
 // for information about these interfaces
 declare global {
 	namespace App {
+		interface Locals {
+			userId: string;
+		}
+
 		interface Platform {
 			env: Env & {
-				TACK_PASSWORD?: string;
+				TACK_USERS?: string;
 				TACK_SESSION_SECRET?: string;
 			};
 			ctx: ExecutionContext;
@@ -13,7 +17,6 @@ declare global {
 		}
 
 		// interface Error {}
-		// interface Locals {}
 		// interface PageData {}
 		// interface PageState {}
 	}

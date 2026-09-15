@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { tick } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import {
 		type Board,
@@ -80,12 +80,24 @@
 	let activeBoard = $derived(boards.find((board) => board.id === activeBoardId) ?? boards[0]);
 	let zoomLabel = $derived(`${Math.round(activeBoard.viewport.scale * 100)}%`);
 
+	onMount(() => {
+		const channel = new BroadcastChannel('tack-account');
+		channel.onmessage = (event) => {
+			if (event.data?.userId !== data.userId) location.reload();
+		};
+		channel.postMessage({ userId: data.userId });
+		return () => channel.close();
+	});
+
 	function queueWorkspaceSave(workspace: WorkspaceState) {
 		saveChain = saveChain
 			.then(async () => {
 				const response = await fetch('/api/workspace', {
 					method: 'PUT',
-					headers: { 'content-type': 'application/json' },
+					headers: {
+						'content-type': 'application/json',
+						'x-tack-user': data.userId
+					},
 					body: JSON.stringify(workspace)
 				});
 				if (!response.ok) throw new Error(`Workspace save failed with ${response.status}`);
@@ -651,10 +663,10 @@
 		</div>
 
 		<div class="workspace-card">
-			<div class="avatar">FP</div>
+			<div class="avatar">{data.userId.slice(0, 2).toUpperCase()}</div>
 			<div>
 				<strong>My workspace</strong>
-				<span>Private</span>
+				<span>@{data.userId}</span>
 			</div>
 		</div>
 
@@ -709,7 +721,7 @@
 		<div class="sidebar-foot">
 			<div class="privacy-dot"></div>
 			<div class="privacy-copy">
-				<strong>Only you</strong>
+				<strong>{data.userId}</strong>
 				<span>This workspace is private</span>
 			</div>
 			<form method="POST" action="/logout">

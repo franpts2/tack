@@ -18,6 +18,17 @@ npm install
 npm run dev
 ```
 
+The built-in development account is enabled when `TACK_USERS` is not configured:
+
+```text
+Username: janedoe
+Password: Tack-Janedoe-Dev-2026!
+```
+
+Override the development accounts with a JSON object in `TACK_USERS`, for example
+`{"janedoe":"another-password","johndoe":"a-different-password"}`. Each account receives an
+isolated workspace.
+
 ## Quality checks
 
 ```sh
@@ -37,3 +48,6 @@ Authenticate Wrangler with the intended Cloudflare account, then build and deplo
 npx wrangler login
 npm run deploy
 ```
+
+Production requires `TACK_USERS` and `TACK_SESSION_SECRET` Worker secrets. Do not use the public
+development password in production.

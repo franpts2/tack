@@ -1,13 +1,21 @@
 import { dev } from '$app/environment';
 import { createInitialWorkspace, type WorkspaceState } from '$lib/board';
 
-function getWorkspaceStub(platform: App.Platform | undefined): DurableObjectStub | undefined {
+function getWorkspaceStub(
+	platform: App.Platform | undefined,
+	userId: string
+): DurableObjectStub | undefined {
 	const namespace = platform?.env.WORKSPACE;
-	return namespace?.get(namespace.idFromName('primary'));
+	// Keep the shipped workspace attached to janedoe while new accounts get isolated objects.
+	const objectName = userId === 'janedoe' ? 'primary' : `user:${userId}`;
+	return namespace?.get(namespace.idFromName(objectName));
 }
 
-export async function loadWorkspace(platform: App.Platform | undefined): Promise<WorkspaceState> {
-	const stub = getWorkspaceStub(platform);
+export async function loadWorkspace(
+	platform: App.Platform | undefined,
+	userId: string
+): Promise<WorkspaceState> {
+	const stub = getWorkspaceStub(platform, userId);
 	if (!stub) return createInitialWorkspace();
 
 	const response = await stub.fetch('https://workspace.internal/workspace');
@@ -18,9 +26,10 @@ export async function loadWorkspace(platform: App.Platform | undefined): Promise
 
 export async function saveWorkspace(
 	platform: App.Platform | undefined,
+	userId: string,
 	workspace: WorkspaceState
 ): Promise<void> {
-	const stub = getWorkspaceStub(platform);
+	const stub = getWorkspaceStub(platform, userId);
 	if (!stub) return;
 
 	const response = await stub.fetch('https://workspace.internal/workspace', {

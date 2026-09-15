@@ -71,8 +71,10 @@
 	let selectedNoteId = $state<string>();
 	let selectedSectionId = $state<string>();
 	let sidebarOpen = $state(false);
+	let cameraMoving = $state(false);
 	let autosaveReady = false;
 	let saveTimer: ReturnType<typeof setTimeout> | undefined;
+	let cameraTimer: ReturnType<typeof setTimeout> | undefined;
 	let saveChain = Promise.resolve();
 
 	let activeBoard = $derived(boards.find((board) => board.id === activeBoardId) ?? boards[0]);
@@ -110,6 +112,21 @@
 
 	function clamp(value: number, min: number, max: number) {
 		return Math.min(Math.max(value, min), max);
+	}
+
+	function snapViewport() {
+		const density = window.devicePixelRatio || 1;
+		activeBoard.viewport.x = Math.round(activeBoard.viewport.x * density) / density;
+		activeBoard.viewport.y = Math.round(activeBoard.viewport.y * density) / density;
+	}
+
+	function markCameraMoving() {
+		cameraMoving = true;
+		clearTimeout(cameraTimer);
+		cameraTimer = setTimeout(() => {
+			snapViewport();
+			cameraMoving = false;
+		}, 120);
 	}
 
 	function pointToWorld(clientX: number, clientY: number) {
@@ -407,6 +424,7 @@
 		if (!interaction || event.pointerId !== interaction.pointerId) return;
 
 		if (interaction.kind === 'pan') {
+			markCameraMoving();
 			activeBoard.viewport.x =
 				interaction.startViewportX + event.clientX - interaction.startClientX;
 			activeBoard.viewport.y =
@@ -448,6 +466,7 @@
 
 	function finishInteraction(event: PointerEvent) {
 		if (!interaction || event.pointerId !== interaction.pointerId) return;
+		const finishedPan = interaction.kind === 'pan';
 
 		if (interaction.kind === 'note' && !interaction.stackSectionId) {
 			const noteInteraction = interaction;
@@ -470,6 +489,11 @@
 		}
 
 		interaction = undefined;
+		if (finishedPan) {
+			clearTimeout(cameraTimer);
+			snapViewport();
+			cameraMoving = false;
+		}
 	}
 
 	function handleWheel(event: WheelEvent) {
@@ -485,6 +509,7 @@
 
 		if (canScrollTextarea) return;
 		event.preventDefault();
+		markCameraMoving();
 
 		if (event.ctrlKey || event.metaKey) {
 			const bounds = canvasElement.getBoundingClientRect();
@@ -517,6 +542,7 @@
 		viewport.scale = clamp(nextScale, MIN_SCALE, MAX_SCALE);
 		viewport.x = centerX - worldX * viewport.scale;
 		viewport.y = centerY - worldY * viewport.scale;
+		snapViewport();
 	}
 
 	function fitBoard() {
@@ -552,6 +578,7 @@
 		activeBoard.viewport.scale = scale;
 		activeBoard.viewport.x = bounds.width / 2 - ((minX + maxX) / 2) * scale;
 		activeBoard.viewport.y = bounds.height / 2 - ((minY + maxY) / 2) * scale;
+		snapViewport();
 	}
 
 	function toggleSectionLayout(event: MouseEvent, section: BoardSection) {
@@ -718,7 +745,7 @@
 			<div class="topbar-actions">
 				<div class="session-status" title="Changes reset when this prototype reloads">
 					<span></span>
-					Session only
+					Cloud sync
 				</div>
 				<button class="add-note-button" aria-label="Add note" onclick={addNote}>
 					<Icon name="add" size={17} />
@@ -731,6 +758,7 @@
 			bind:this={canvasElement}
 			class:panning={interaction?.kind === 'pan'}
 			class:dragging={interaction?.kind === 'note' || interaction?.kind === 'section'}
+			class:camera-moving={cameraMoving}
 			class="canvas"
 			style={`--grid-size: ${24 * activeBoard.viewport.scale}px; --grid-x: ${activeBoard.viewport.x}px; --grid-y: ${activeBoard.viewport.y}px;`}
 			aria-label={`${activeBoard.title} canvas`}
@@ -739,7 +767,7 @@
 		>
 			<div
 				class="world"
-				style={`transform: translate3d(${activeBoard.viewport.x}px, ${activeBoard.viewport.y}px, 0) scale(${activeBoard.viewport.scale});`}
+				style={`transform: translate(${activeBoard.viewport.x}px, ${activeBoard.viewport.y}px) scale(${activeBoard.viewport.scale});`}
 			>
 				{#each activeBoard.sections as section (section.id)}
 					<section
@@ -1390,6 +1418,9 @@
 		position: absolute;
 		inset: 0;
 		transform-origin: 0 0;
+	}
+
+	.canvas.camera-moving .world {
 		will-change: transform;
 	}
 

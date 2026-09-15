@@ -1,3 +1,4 @@
+import { dev } from '$app/environment';
 import { createInitialWorkspace, type WorkspaceState } from '$lib/board';
 
 function getWorkspaceStub(platform: App.Platform | undefined): DurableObjectStub | undefined {
@@ -10,6 +11,7 @@ export async function loadWorkspace(platform: App.Platform | undefined): Promise
 	if (!stub) return createInitialWorkspace();
 
 	const response = await stub.fetch('https://workspace.internal/workspace');
+	if (dev && !response.ok) return createInitialWorkspace();
 	if (!response.ok) throw new Error(`Workspace load failed with ${response.status}`);
 	return response.json<WorkspaceState>();
 }
@@ -26,5 +28,6 @@ export async function saveWorkspace(
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(workspace)
 	});
+	if (dev && !response.ok) return;
 	if (!response.ok) throw new Error(`Workspace save failed with ${response.status}`);
 }

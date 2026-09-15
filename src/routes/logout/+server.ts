@@ -2,7 +2,11 @@ import { deleteSession, sessionCookie, sessionCookieOptions } from '$lib/server/
 import { redirect, type RequestHandler } from '@sveltejs/kit';
 
 export const POST: RequestHandler = async ({ cookies, platform, url }) => {
-	await deleteSession(platform, cookies.get(sessionCookie));
+	try {
+		await deleteSession(platform, cookies.get(sessionCookie));
+	} catch (error) {
+		console.error('Failed to delete an authenticated session', error);
+	}
 	cookies.delete(sessionCookie, sessionCookieOptions(url.protocol === 'https:'));
 	redirect(303, '/login');
 };

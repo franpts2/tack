@@ -2,6 +2,7 @@ import { dev } from '$app/environment';
 import type { Cookies } from '@sveltejs/kit';
 
 export const sessionCookie = 'tack_session';
+export const developmentUserId = 'development-janedoe';
 export const developmentAccount = {
 	username: 'janedoe',
 	password: 'Tack-Janedoe-Dev-2026!'
@@ -11,8 +12,12 @@ const sessionLifetime = 60 * 60 * 24 * 30;
 const usernamePattern = /^[a-z0-9][a-z0-9_-]{2,31}$/;
 const dummySalt = 'AAAAAAAAAAAAAAAAAAAAAA';
 const dummyHash = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
-const dummyIterations = 210_000;
+const maxPasswordIterations = 100_000;
+const dummyIterations = maxPasswordIterations;
 const devSessionSecret = 'tack-development-session-secret';
+const loginWindowMs = 10 * 60 * 1000;
+const maxAccountLoginAttempts = 10;
+const maxClientLoginAttempts = 50;
 
 export interface AuthenticatedUser {
 	id: string;
@@ -88,6 +93,9 @@ function equalConstantTime(left: string, right: string): boolean {
 }
 
 async function derivePassword(password: string, salt: string, iterations: number): Promise<string> {
+	if (!Number.isInteger(iterations) || iterations < 1 || iterations > maxPasswordIterations) {
+		throw new Error('Unsupported password iteration count');
+	}
 	const key = await crypto.subtle.importKey(
 		'raw',
 		new TextEncoder().encode(password),
@@ -152,7 +160,7 @@ export async function authenticateAccount(
 	}
 
 	if (dev && username === developmentAccount.username && (await devPasswordMatches(password))) {
-		return { id: 'development-janedoe', username, sessionVersion: 1 };
+		return { id: developmentUserId, username, sessionVersion: 1 };
 	}
 
 	await derivePassword(password, dummySalt, dummyIterations).then((hash) =>
@@ -183,7 +191,7 @@ async function readDevSession(token: string): Promise<AuthenticatedUser | undefi
 	if (!Number.isFinite(expiresAt) || expiresAt <= Math.floor(Date.now() / 1000)) return undefined;
 	const expected = await sign(`${username}.${expiresInput}`, devSessionSecret);
 	return equalConstantTime(signature, expected)
-		? { id: 'development-janedoe', username, sessionVersion: 1 }
+		? { id: developmentUserId, username, sessionVersion: 1 }
 		: undefined;
 }
 
@@ -192,32 +200,22 @@ export async function createSession(
 	user: AuthenticatedUser
 ): Promise<string> {
 	const database = platform?.env.DB;
-	if (database && user.id !== 'development-janedoe') {
-		try {
-			const token = encodeBase64Url(crypto.getRandomValues(new Uint8Array(32)));
-			const now = Date.now();
-			await database.batch([
-				database.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now),
-				database
-					.prepare(
-						`INSERT INTO sessions (token_hash, user_id, session_version, expires_at, created_at)
-						 VALUES (?, ?, ?, ?, ?)`
-					)
-					.bind(
-						await sha256(token),
-						user.id,
-						user.sessionVersion,
-						now + sessionLifetime * 1000,
-						now
-					)
-			]);
-			return token;
-		} catch (error) {
-			if (!dev) throw error;
-		}
+	if (database && user.id !== developmentUserId) {
+		const token = encodeBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+		const now = Date.now();
+		await database.batch([
+			database.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now),
+			database
+				.prepare(
+					`INSERT INTO sessions (token_hash, user_id, session_version, expires_at, created_at)
+					 VALUES (?, ?, ?, ?, ?)`
+				)
+				.bind(await sha256(token), user.id, user.sessionVersion, now + sessionLifetime * 1000, now)
+		]);
+		return token;
 	}
 
-	if (dev) return createDevSession(user);
+	if (dev && user.id === developmentUserId) return createDevSession(user);
 	throw new Error('D1 authentication is not configured');
 }
 
@@ -265,26 +263,41 @@ export async function deleteSession(
 
 export async function consumeLoginAttempt(
 	platform: App.Platform | undefined,
-	clientId: string
+	clientId: string,
+	usernameInput: string
 ): Promise<boolean> {
 	const database = platform?.env.DB;
 	if (!database) return dev;
 	const now = Date.now();
-	const resetAt = now + 10 * 60 * 1000;
+	const resetAt = now + loginWindowMs;
+	const username = normalizeUsername(usernameInput) ?? usernameInput.trim().toLowerCase();
 
 	try {
 		await database.prepare('DELETE FROM login_attempts WHERE reset_at <= ?').bind(now).run();
-		const attempt = await database
-			.prepare(
-				`INSERT INTO login_attempts (client_key, attempt_count, reset_at) VALUES (?, 1, ?)
-				 ON CONFLICT(client_key) DO UPDATE SET
-				 attempt_count = CASE WHEN login_attempts.reset_at <= ? THEN 1 ELSE login_attempts.attempt_count + 1 END,
-				 reset_at = CASE WHEN login_attempts.reset_at <= ? THEN excluded.reset_at ELSE login_attempts.reset_at END
-				 RETURNING attempt_count`
-			)
-			.bind(await sha256(clientId), resetAt, now, now)
-			.first<{ attempt_count: number }>();
-		return Boolean(attempt && attempt.attempt_count <= 10);
+		const [clientKey, accountKey] = await Promise.all([
+			sha256(`client:${clientId}`),
+			sha256(`account:${clientId}:${username}`)
+		]);
+		const recordAttempt = (clientKey: string) =>
+			database
+				.prepare(
+					`INSERT INTO login_attempts (client_key, attempt_count, reset_at) VALUES (?, 1, ?)
+					 ON CONFLICT(client_key) DO UPDATE SET
+					 attempt_count = login_attempts.attempt_count + 1
+					 RETURNING attempt_count`
+				)
+				.bind(clientKey, resetAt)
+				.first<{ attempt_count: number }>();
+		const [clientAttempt, accountAttempt] = await Promise.all([
+			recordAttempt(clientKey),
+			recordAttempt(accountKey)
+		]);
+		return Boolean(
+			clientAttempt &&
+			accountAttempt &&
+			clientAttempt.attempt_count <= maxClientLoginAttempts &&
+			accountAttempt.attempt_count <= maxAccountLoginAttempts
+		);
 	} catch (error) {
 		if (dev) return true;
 		throw error;
@@ -293,14 +306,16 @@ export async function consumeLoginAttempt(
 
 export async function clearLoginAttempts(
 	platform: App.Platform | undefined,
-	clientId: string
+	clientId: string,
+	usernameInput: string
 ): Promise<void> {
 	const database = platform?.env.DB;
 	if (!database) return;
+	const username = normalizeUsername(usernameInput) ?? usernameInput.trim().toLowerCase();
 	try {
 		await database
 			.prepare('DELETE FROM login_attempts WHERE client_key = ?')
-			.bind(await sha256(clientId))
+			.bind(await sha256(`account:${clientId}:${username}`))
 			.run();
 	} catch (error) {
 		if (!dev) throw error;

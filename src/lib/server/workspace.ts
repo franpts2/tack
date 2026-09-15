@@ -2,13 +2,24 @@ import { dev } from '$app/environment';
 import {
 	createInitialWorkspace,
 	ensureProtectedBoard,
+	isWorkspaceState,
 	protectedBoardId,
 	type WorkspaceState
 } from '$lib/board';
+import { developmentUserId } from '$lib/server/auth';
 
 interface WorkspaceRow {
 	state_json: string;
+	revision: number;
 }
+
+export interface LoadedWorkspace {
+	workspace: WorkspaceState;
+	revision: number;
+}
+
+let developmentWorkspace = createInitialWorkspace();
+let developmentRevision = 1;
 
 function normalizeWorkspace(workspace: WorkspaceState): WorkspaceState {
 	ensureProtectedBoard(workspace.boards);
@@ -20,51 +31,35 @@ function normalizeWorkspace(workspace: WorkspaceState): WorkspaceState {
 
 function parseWorkspace(value: string): WorkspaceState | undefined {
 	try {
-		const workspace = JSON.parse(value) as Partial<WorkspaceState>;
-		if (
-			workspace.version !== 1 ||
-			typeof workspace.activeBoardId !== 'string' ||
-			!Array.isArray(workspace.boards)
-		) {
-			return undefined;
-		}
-		return normalizeWorkspace(workspace as WorkspaceState);
+		const workspace: unknown = JSON.parse(value);
+		return isWorkspaceState(workspace) ? normalizeWorkspace(workspace) : undefined;
 	} catch {
 		return undefined;
 	}
 }
 
-async function loadLegacyWorkspace(
-	platform: App.Platform | undefined,
-	username: string
-): Promise<WorkspaceState | undefined> {
-	if (username !== 'janedoe') return undefined;
-	const namespace = platform?.env.WORKSPACE;
-	if (!namespace) return undefined;
-	const stub = namespace.get(namespace.idFromName('primary'));
-	const response = await stub.fetch('https://workspace.internal/workspace');
-	return response.ok ? response.json<WorkspaceState>() : undefined;
-}
-
 export async function loadWorkspace(
 	platform: App.Platform | undefined,
-	userId: string,
-	username: string
-): Promise<WorkspaceState> {
+	userId: string
+): Promise<LoadedWorkspace> {
+	if (dev && userId === developmentUserId) {
+		return { workspace: structuredClone(developmentWorkspace), revision: developmentRevision };
+	}
 	const database = platform?.env.DB;
-	if (!database) return createInitialWorkspace();
+	if (!database) return { workspace: createInitialWorkspace(), revision: 1 };
 
 	try {
 		const row = await database
-			.prepare('SELECT state_json FROM workspaces WHERE user_id = ?')
+			.prepare('SELECT state_json, revision FROM workspaces WHERE user_id = ?')
 			.bind(userId)
 			.first<WorkspaceRow>();
-		const storedWorkspace = row ? parseWorkspace(row.state_json) : undefined;
-		if (storedWorkspace) return storedWorkspace;
+		if (row) {
+			const storedWorkspace = parseWorkspace(row.state_json);
+			if (!storedWorkspace) throw new Error('Stored workspace is invalid');
+			return { workspace: storedWorkspace, revision: row.revision };
+		}
 
-		const workspace = normalizeWorkspace(
-			(await loadLegacyWorkspace(platform, username)) ?? createInitialWorkspace()
-		);
+		const workspace = normalizeWorkspace(createInitialWorkspace());
 		await database
 			.prepare(
 				`INSERT INTO workspaces (user_id, state_json, revision, updated_at) VALUES (?, ?, 1, ?)
@@ -72,9 +67,9 @@ export async function loadWorkspace(
 			)
 			.bind(userId, JSON.stringify(workspace), Date.now())
 			.run();
-		return workspace;
+		return { workspace, revision: 1 };
 	} catch (error) {
-		if (dev) return createInitialWorkspace();
+		if (dev) return { workspace: createInitialWorkspace(), revision: 1 };
 		throw error;
 	}
 }
@@ -82,22 +77,30 @@ export async function loadWorkspace(
 export async function saveWorkspace(
 	platform: App.Platform | undefined,
 	userId: string,
-	workspace: WorkspaceState
-): Promise<void> {
-	const database = platform?.env.DB;
-	if (!database) return;
+	workspace: WorkspaceState,
+	expectedRevision: number
+): Promise<number | undefined> {
 	const normalized = normalizeWorkspace(workspace);
+	if (dev && userId === developmentUserId) {
+		if (expectedRevision !== developmentRevision) return undefined;
+		developmentWorkspace = structuredClone(normalized);
+		developmentRevision += 1;
+		return developmentRevision;
+	}
+	const database = platform?.env.DB;
+	if (!database) throw new Error('D1 workspace storage is not configured');
 
 	try {
-		await database
+		const result = await database
 			.prepare(
-				`INSERT INTO workspaces (user_id, state_json, revision, updated_at) VALUES (?, ?, 1, ?)
-				 ON CONFLICT(user_id) DO UPDATE SET state_json = excluded.state_json,
-				 revision = workspaces.revision + 1, updated_at = excluded.updated_at`
+				`UPDATE workspaces SET state_json = ?, revision = revision + 1, updated_at = ?
+				 WHERE user_id = ? AND revision = ?`
 			)
-			.bind(userId, JSON.stringify(normalized), Date.now())
+			.bind(JSON.stringify(normalized), Date.now(), userId, expectedRevision)
 			.run();
+		return result.meta.changes === 1 ? expectedRevision + 1 : undefined;
 	} catch (error) {
-		if (!dev) throw error;
+		if (dev) return undefined;
+		throw error;
 	}
 }

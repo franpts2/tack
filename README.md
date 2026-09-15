@@ -7,6 +7,7 @@ A minimal spatial board for organizing thoughts with sticky notes and flexible s
 - SvelteKit with TypeScript
 - Tailwind CSS
 - Cloudflare Workers
+- Cloudflare D1
 - ESLint and Prettier
 
 ## Development
@@ -18,16 +19,14 @@ npm install
 npm run dev
 ```
 
-The built-in development account is enabled when `TACK_USERS` is not configured:
+The built-in development account is available when running the app locally:
 
 ```text
 Username: janedoe
 Password: Tack-Janedoe-Dev-2026!
 ```
 
-Override the development accounts with a JSON object in `TACK_USERS`, for example
-`{"janedoe":"another-password","johndoe":"a-different-password"}`. Each account receives an
-isolated workspace.
+Production accounts, sessions, login rate limits, and isolated workspaces are stored in D1.
 
 ## Quality checks
 
@@ -46,8 +45,9 @@ Authenticate Wrangler with the intended Cloudflare account, then build and deplo
 
 ```sh
 npx wrangler login
+npx wrangler d1 migrations apply tack-db --remote
 npm run deploy
 ```
 
-Production requires `TACK_USERS` and `TACK_SESSION_SECRET` Worker secrets. Do not use the public
-development password in production.
+Provision production accounts directly in D1 using salted PBKDF2-SHA256 password hashes with
+100,000 iterations. The built-in development password is not enabled in production.

@@ -76,6 +76,8 @@
 	let saveTimer: ReturnType<typeof setTimeout> | undefined;
 	let cameraTimer: ReturnType<typeof setTimeout> | undefined;
 	let saveChain = Promise.resolve();
+	// svelte-ignore state_referenced_locally
+	let workspaceRevision = data.workspaceRevision;
 
 	let activeBoard = $derived(boards.find((board) => board.id === activeBoardId) ?? boards[0]);
 	let zoomLabel = $derived(`${Math.round(activeBoard.viewport.scale * 100)}%`);
@@ -98,9 +100,22 @@
 						'content-type': 'application/json',
 						'x-tack-user': data.userId
 					},
-					body: JSON.stringify(workspace)
+					body: JSON.stringify({ workspace, revision: workspaceRevision })
 				});
+				if (response.status === 409) {
+					location.reload();
+					return;
+				}
 				if (!response.ok) throw new Error(`Workspace save failed with ${response.status}`);
+				const result: unknown = await response.json();
+				if (
+					!result ||
+					typeof result !== 'object' ||
+					!Number.isInteger((result as { revision?: unknown }).revision)
+				) {
+					throw new Error('Workspace save returned an invalid revision');
+				}
+				workspaceRevision = (result as { revision: number }).revision;
 			})
 			.catch((error: unknown) => console.error(error));
 	}

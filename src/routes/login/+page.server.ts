@@ -8,11 +8,16 @@ import {
 	sessionCookie,
 	sessionCookieOptions
 } from '$lib/server/auth';
-import { fail, redirect } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ cookies, platform }) => {
-	if (await getAuthenticatedUser(cookies, platform)) redirect(303, '/');
+	try {
+		if (await getAuthenticatedUser(cookies, platform)) redirect(303, '/');
+	} catch (cause) {
+		console.error('Failed to read an authenticated session', cause);
+		error(503, 'Authentication is temporarily unavailable');
+	}
 };
 
 export const actions: Actions = {
@@ -34,29 +39,34 @@ export const actions: Actions = {
 			clientId = 'development';
 		}
 		try {
-			if (!(await consumeLoginAttempt(platform, clientId))) {
+			if (!(await consumeLoginAttempt(platform, clientId, submittedUsername))) {
 				return fail(429, { rateLimited: true, username: submittedUsername });
 			}
-		} catch {
+		} catch (error) {
+			console.error('Failed to consume a login attempt', error);
 			return fail(503, { unavailable: true, username: submittedUsername });
 		}
 
 		let user;
 		try {
 			user = await authenticateAccount(platform, submittedUsername, password);
-		} catch {
+		} catch (error) {
+			console.error('Failed to authenticate an account', error);
 			return fail(503, { unavailable: true, username: submittedUsername });
 		}
 		if (!user) {
 			return fail(400, { incorrect: true, username: submittedUsername });
 		}
-		await clearLoginAttempts(platform, clientId).catch(() => undefined);
+		await clearLoginAttempts(platform, clientId, submittedUsername).catch(() => undefined);
 
-		cookies.set(
-			sessionCookie,
-			await createSession(platform, user),
-			sessionCookieOptions(url.protocol === 'https:')
-		);
+		let token: string;
+		try {
+			token = await createSession(platform, user);
+		} catch (cause) {
+			console.error('Failed to create an authenticated session', cause);
+			return fail(503, { unavailable: true, username: submittedUsername });
+		}
+		cookies.set(sessionCookie, token, sessionCookieOptions(url.protocol === 'https:'));
 		redirect(303, '/');
 	}
 };

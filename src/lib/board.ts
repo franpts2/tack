@@ -42,6 +42,73 @@ export interface WorkspaceState {
 	boards: Board[];
 }
 
+const noteColorValues = new Set<unknown>(['butter', 'blush', 'mint', 'lilac', 'sky']);
+const sectionLayoutValues = new Set<unknown>(['freeform', 'stack']);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return Boolean(value) && typeof value === 'object';
+}
+
+function isFiniteNumber(value: unknown): value is number {
+	return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isNote(value: unknown): value is Note {
+	return (
+		isRecord(value) &&
+		typeof value.id === 'string' &&
+		typeof value.text === 'string' &&
+		noteColorValues.has(value.color) &&
+		isFiniteNumber(value.x) &&
+		isFiniteNumber(value.y) &&
+		(value.sectionId === undefined || typeof value.sectionId === 'string')
+	);
+}
+
+function isSection(value: unknown): value is BoardSection {
+	return (
+		isRecord(value) &&
+		typeof value.id === 'string' &&
+		typeof value.title === 'string' &&
+		sectionLayoutValues.has(value.layout) &&
+		isFiniteNumber(value.x) &&
+		isFiniteNumber(value.y) &&
+		isFiniteNumber(value.width) &&
+		value.width > 0 &&
+		isFiniteNumber(value.height) &&
+		value.height > 0
+	);
+}
+
+function isBoard(value: unknown): value is Board {
+	return (
+		isRecord(value) &&
+		typeof value.id === 'string' &&
+		typeof value.title === 'string' &&
+		noteColorValues.has(value.accent) &&
+		(value.protected === undefined || typeof value.protected === 'boolean') &&
+		isRecord(value.viewport) &&
+		isFiniteNumber(value.viewport.x) &&
+		isFiniteNumber(value.viewport.y) &&
+		isFiniteNumber(value.viewport.scale) &&
+		value.viewport.scale > 0 &&
+		Array.isArray(value.sections) &&
+		value.sections.every(isSection) &&
+		Array.isArray(value.notes) &&
+		value.notes.every(isNote)
+	);
+}
+
+export function isWorkspaceState(value: unknown): value is WorkspaceState {
+	return (
+		isRecord(value) &&
+		value.version === 1 &&
+		typeof value.activeBoardId === 'string' &&
+		Array.isArray(value.boards) &&
+		value.boards.every(isBoard)
+	);
+}
+
 export const protectedBoardId = 'mr-division';
 
 const mrDivision: Board = {

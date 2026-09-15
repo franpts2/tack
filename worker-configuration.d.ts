@@ -4,7 +4,6 @@
 interface __BaseEnv_Env {
 	DB: D1Database;
 	ASSETS: Fetcher;
-	WORKSPACE: DurableObjectNamespace /* WorkspaceDurableObject from tack-storage */;
 }
 declare namespace Cloudflare {
 	interface Env extends __BaseEnv_Env {}

@@ -1,0 +1,19 @@
+src/routes/+page.svelte
+  s_f408b818a89ac5::t_4633c5cfab8f53 1-1668
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "1e56bba74fd5a736e8a57154b3a2653cfece9bf3",
+  "prompts": {},
+  "sessions": {
+    "s_f408b818a89ac5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_f5b9034e5ffe8tRmYVVP7TP32e",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "francisca <francisca@cloudflare.com>"
+    }
+  }
+}

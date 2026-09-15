@@ -1,0 +1,23 @@
+package-lock.json
+  s_f408b818a89ac5::t_b9db07dac4fe24 21,3470-3476
+package.json
+  s_f408b818a89ac5::t_b79b1c1826c0bb 16-19,32
+scripts/manage-user.mjs
+  s_f408b818a89ac5::t_a283687aad4b8f 1-293
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "0e7e4e56c55540da7abfbd62c404d5b4a0d595d7",
+  "prompts": {},
+  "sessions": {
+    "s_f408b818a89ac5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_f5b9034e5ffe8tRmYVVP7TP32e",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "francisca <francisca@cloudflare.com>"
+    }
+  }
+}

@@ -59,6 +59,15 @@
 				startWidth: number;
 				startHeight: number;
 		  };
+	type SyncState = 'saved' | 'pending' | 'saving' | 'error' | 'conflict';
+
+	const syncCopy: Record<SyncState, { label: string; title: string }> = {
+		saved: { label: 'Saved', title: 'All changes are saved' },
+		pending: { label: 'Unsaved', title: 'Changes are waiting to save' },
+		saving: { label: 'Saving', title: 'Saving changes' },
+		error: { label: 'Save paused', title: 'Changes could not be saved' },
+		conflict: { label: 'Reload needed', title: 'This workspace changed elsewhere' }
+	};
 
 	// These are intentionally local, mutable copies of the server-loaded workspace.
 	// svelte-ignore state_referenced_locally
@@ -73,10 +82,17 @@
 	let sidebarOpen = $state(false);
 	let sidebarCollapsed = $state(false);
 	let cameraMoving = $state(false);
+	let syncState = $state<SyncState>('saved');
+	let syncMessage = $state('');
 	let autosaveReady = false;
 	let saveTimer: ReturnType<typeof setTimeout> | undefined;
 	let cameraTimer: ReturnType<typeof setTimeout> | undefined;
 	let saveChain = Promise.resolve();
+	let latestWorkspace: WorkspaceState | undefined;
+	let workspaceVersion = 0;
+	let syncBlocked = false;
+	let allowPageExit = false;
+	let accountChannel: BroadcastChannel | undefined;
 	// svelte-ignore state_referenced_locally
 	let workspaceRevision = data.workspaceRevision;
 
@@ -85,40 +101,102 @@
 
 	onMount(() => {
 		const channel = new BroadcastChannel('tack-account');
+		accountChannel = channel;
 		channel.onmessage = (event) => {
-			if (event.data?.userId !== data.userId) location.reload();
+			if (event.data?.userId !== data.userId) {
+				reloadWorkspace();
+				return;
+			}
+			if (
+				Number.isInteger(event.data?.workspaceRevision) &&
+				event.data.workspaceRevision > workspaceRevision
+			) {
+				showSyncConflict('A newer version was saved in another tab.');
+			}
 		};
 		channel.postMessage({ userId: data.userId });
-		return () => channel.close();
+
+		const handleOnline = () => {
+			if (syncState === 'error') retryWorkspaceSave();
+		};
+		const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+			if (allowPageExit || syncState === 'saved') return;
+			event.preventDefault();
+		};
+		window.addEventListener('online', handleOnline);
+		window.addEventListener('beforeunload', handleBeforeUnload);
+		return () => {
+			channel.close();
+			window.removeEventListener('online', handleOnline);
+			window.removeEventListener('beforeunload', handleBeforeUnload);
+		};
 	});
 
-	function queueWorkspaceSave(workspace: WorkspaceState) {
-		saveChain = saveChain
-			.then(async () => {
-				const response = await fetch('/api/workspace', {
-					method: 'PUT',
-					headers: {
-						'content-type': 'application/json',
-						'x-tack-user': data.userId
-					},
-					body: JSON.stringify({ workspace, revision: workspaceRevision })
-				});
-				if (response.status === 409) {
-					location.reload();
-					return;
-				}
-				if (!response.ok) throw new Error(`Workspace save failed with ${response.status}`);
-				const result: unknown = await response.json();
-				if (
-					!result ||
-					typeof result !== 'object' ||
-					!Number.isInteger((result as { revision?: unknown }).revision)
-				) {
-					throw new Error('Workspace save returned an invalid revision');
-				}
-				workspaceRevision = (result as { revision: number }).revision;
-			})
-			.catch((error: unknown) => console.error(error));
+	function showSyncConflict(message: string) {
+		syncBlocked = true;
+		clearTimeout(saveTimer);
+		syncState = 'conflict';
+		syncMessage = message;
+	}
+
+	function reloadWorkspace() {
+		allowPageExit = true;
+		location.reload();
+	}
+
+	async function saveWorkspaceSnapshot(workspace: WorkspaceState, version: number) {
+		if (syncBlocked) return;
+		syncState = 'saving';
+
+		try {
+			const response = await fetch('/api/workspace', {
+				method: 'PUT',
+				headers: {
+					'content-type': 'application/json',
+					'x-tack-user': data.userId
+				},
+				body: JSON.stringify({ workspace, revision: workspaceRevision })
+			});
+			if (response.status === 409) {
+				const reason = await response.text();
+				showSyncConflict(
+					reason === 'Account changed'
+						? 'Your signed-in account changed in another tab.'
+						: 'A newer version was saved in another tab.'
+				);
+				return;
+			}
+			if (!response.ok) throw new Error(`Workspace save failed with ${response.status}`);
+			const result: unknown = await response.json();
+			if (
+				!result ||
+				typeof result !== 'object' ||
+				!Number.isInteger((result as { revision?: unknown }).revision)
+			) {
+				throw new Error('Workspace save returned an invalid revision');
+			}
+			workspaceRevision = (result as { revision: number }).revision;
+			accountChannel?.postMessage({ userId: data.userId, workspaceRevision });
+			syncMessage = '';
+			syncState = version === workspaceVersion ? 'saved' : 'pending';
+		} catch (error) {
+			console.error(error);
+			if (!syncBlocked) {
+				syncState = 'error';
+				syncMessage = 'Your changes are still here. Check your connection and try again.';
+			}
+		}
+	}
+
+	function queueWorkspaceSave(workspace: WorkspaceState, version: number) {
+		saveChain = saveChain.then(() => saveWorkspaceSnapshot(workspace, version));
+	}
+
+	function retryWorkspaceSave() {
+		if (!latestWorkspace || syncBlocked || syncState === 'saving') return;
+		syncState = 'pending';
+		syncMessage = '';
+		queueWorkspaceSave(latestWorkspace, workspaceVersion);
 	}
 
 	$effect(() => {
@@ -127,14 +205,20 @@
 			activeBoardId,
 			boards: $state.snapshot(boards)
 		};
+		latestWorkspace = workspace;
 
 		if (!autosaveReady) {
 			autosaveReady = true;
 			return;
 		}
+		workspaceVersion += 1;
+		if (syncBlocked) return;
+		syncState = 'pending';
+		syncMessage = '';
 
 		clearTimeout(saveTimer);
-		saveTimer = setTimeout(() => queueWorkspaceSave(workspace), 450);
+		const version = workspaceVersion;
+		saveTimer = setTimeout(() => queueWorkspaceSave(workspace, version), 450);
 		return () => clearTimeout(saveTimer);
 	});
 
@@ -784,9 +868,9 @@
 			</div>
 
 			<div class="topbar-actions">
-				<div class="session-status" title="Changes reset when this prototype reloads">
+				<div class="session-status {syncState}" role="status" title={syncCopy[syncState].title}>
 					<span></span>
-					Cloud sync
+					{syncCopy[syncState].label}
 				</div>
 				<button class="add-note-button" aria-label="Add note" onclick={addNote}>
 					<Icon name="add" size={17} />
@@ -794,6 +878,19 @@
 				</button>
 			</div>
 		</header>
+
+		{#if syncState === 'error' || syncState === 'conflict'}
+			<div class="sync-alert {syncState}" role="alert">
+				<span class="sync-alert-mark"></span>
+				<p>
+					<strong>{syncState === 'conflict' ? 'Workspace changed' : 'Changes not saved'}</strong>
+					<span>{syncMessage}</span>
+				</p>
+				<button onclick={syncState === 'conflict' ? reloadWorkspace : retryWorkspaceSave}>
+					{syncState === 'conflict' ? 'Reload workspace' : 'Try again'}
+				</button>
+			</div>
+		{/if}
 
 		<main
 			bind:this={canvasElement}
@@ -1434,15 +1531,120 @@
 
 	.session-status {
 		gap: 7px;
+		border: 1px solid #e1e4dd;
+		border-radius: 999px;
+		background: rgba(255, 255, 255, 0.7);
+		padding: 5px 8px;
 		color: #686e64;
 		font-size: 10px;
+		font-weight: 620;
 	}
 
 	.session-status > span {
 		width: 6px;
 		height: 6px;
 		border-radius: 50%;
-		background: #e2a755;
+		background: #78a57b;
+	}
+
+	.session-status.pending > span {
+		background: #d69a45;
+	}
+
+	.session-status.saving > span {
+		background: #7d92ad;
+		animation: sync-pulse 900ms ease-in-out infinite alternate;
+	}
+
+	.session-status.error,
+	.session-status.conflict {
+		border-color: #e1c8a8;
+		background: #fff9ee;
+		color: #765a34;
+	}
+
+	.session-status.error > span,
+	.session-status.conflict > span {
+		background: #c7803f;
+	}
+
+	.sync-alert {
+		display: flex;
+		min-height: 46px;
+		flex: 0 0 auto;
+		align-items: center;
+		gap: 10px;
+		border-bottom: 1px solid #ead6b9;
+		background: #fff9ed;
+		padding: 8px 18px 8px 24px;
+		color: #674f2e;
+	}
+
+	.sync-alert.conflict {
+		border-color: #d9d1e7;
+		background: #faf7ff;
+		color: #554b67;
+	}
+
+	.sync-alert-mark {
+		width: 8px;
+		height: 8px;
+		flex: 0 0 8px;
+		border-radius: 50%;
+		background: #c7803f;
+		box-shadow: 0 0 0 4px rgba(199, 128, 63, 0.11);
+	}
+
+	.sync-alert.conflict .sync-alert-mark {
+		background: #817097;
+		box-shadow: 0 0 0 4px rgba(129, 112, 151, 0.11);
+	}
+
+	.sync-alert p {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		align-items: baseline;
+		gap: 8px;
+		margin: 0;
+		font-size: 11px;
+	}
+
+	.sync-alert strong {
+		font-weight: 720;
+	}
+
+	.sync-alert p span {
+		color: #897353;
+	}
+
+	.sync-alert.conflict p span {
+		color: #7b7188;
+	}
+
+	.sync-alert button {
+		flex: 0 0 auto;
+		border: 1px solid rgba(103, 79, 46, 0.18);
+		border-radius: 8px;
+		background: rgba(255, 255, 255, 0.72);
+		padding: 6px 9px;
+		color: inherit;
+		font-size: 10px;
+		font-weight: 680;
+		cursor: pointer;
+	}
+
+	.sync-alert button:hover {
+		background: white;
+	}
+
+	@keyframes sync-pulse {
+		from {
+			opacity: 0.4;
+		}
+		to {
+			opacity: 1;
+		}
 	}
 
 	.add-note-button {
@@ -2061,8 +2263,20 @@
 		}
 
 		.eyebrow,
-		.session-status,
 		.canvas-hint {
+			display: none;
+		}
+
+		.session-status {
+			padding: 5px 7px;
+			font-size: 9px;
+		}
+
+		.sync-alert {
+			padding: 8px 10px 8px 14px;
+		}
+
+		.sync-alert p span {
 			display: none;
 		}
 
@@ -2120,6 +2334,10 @@
 		*::after {
 			scroll-behavior: auto !important;
 			transition-duration: 0.01ms !important;
+		}
+
+		.session-status.saving > span {
+			animation: none;
 		}
 	}
 </style>

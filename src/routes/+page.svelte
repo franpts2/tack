@@ -71,6 +71,7 @@
 	let selectedNoteId = $state<string>();
 	let selectedSectionId = $state<string>();
 	let sidebarOpen = $state(false);
+	let sidebarCollapsed = $state(false);
 	let cameraMoving = $state(false);
 	let autosaveReady = false;
 	let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -193,6 +194,11 @@
 		selectedSectionId = undefined;
 		interaction = undefined;
 		sidebarOpen = false;
+	}
+
+	function openSidebar() {
+		sidebarCollapsed = false;
+		if (window.matchMedia('(max-width: 820px)').matches) sidebarOpen = true;
 	}
 
 	function addBoard() {
@@ -662,7 +668,7 @@
 	onkeydown={handleKeydown}
 />
 
-<div class:sidebar-open={sidebarOpen} class="app-shell">
+<div class:sidebar-open={sidebarOpen} class:sidebar-collapsed={sidebarCollapsed} class="app-shell">
 	<button class="sidebar-scrim" aria-label="Close boards" onclick={() => (sidebarOpen = false)}
 	></button>
 
@@ -672,6 +678,14 @@
 				<span class="brand-mark"><span></span></span>
 				<span>Tack</span>
 			</a>
+			<button
+				class="desktop-collapse"
+				aria-label="Collapse boards sidebar"
+				title="Collapse sidebar"
+				onclick={() => (sidebarCollapsed = true)}
+			>
+				<Icon name="panel-left" size={16} />
+			</button>
 			<button class="mobile-close" aria-label="Close boards" onclick={() => (sidebarOpen = false)}>
 				<Icon name="close" size={17} />
 			</button>
@@ -748,7 +762,7 @@
 	<section class="workspace">
 		<header class="topbar">
 			<div class="title-group">
-				<button class="menu-button" aria-label="Open boards" onclick={() => (sidebarOpen = true)}>
+				<button class="menu-button" aria-label="Open boards" onclick={openSidebar}>
 					<Icon name="menu" />
 				</button>
 				<div>
@@ -1011,6 +1025,12 @@
 		border-right: 1px solid var(--line);
 		background: #fbfcfa;
 		padding: 20px 14px 14px;
+		overflow: hidden;
+		transition:
+			width 180ms ease,
+			flex-basis 180ms ease,
+			padding 180ms ease,
+			border-color 180ms ease;
 	}
 
 	.brand-row,
@@ -1072,6 +1092,30 @@
 	.mobile-close,
 	.menu-button {
 		display: none;
+	}
+
+	.desktop-collapse,
+	.menu-button {
+		width: 30px;
+		height: 30px;
+		place-items: center;
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		background: white;
+		color: #62685f;
+		cursor: pointer;
+	}
+
+	.desktop-collapse {
+		display: grid;
+		flex: 0 0 30px;
+	}
+
+	.desktop-collapse:hover,
+	.menu-button:hover {
+		border-color: #d9ddd4;
+		background: #f0f2ed;
+		color: #252722;
 	}
 
 	.workspace-card {
@@ -1937,6 +1981,21 @@
 		display: none;
 	}
 
+	@media (min-width: 821px) {
+		.sidebar-collapsed .sidebar {
+			visibility: hidden;
+			width: 0;
+			flex-basis: 0;
+			border-color: transparent;
+			padding-right: 0;
+			padding-left: 0;
+		}
+
+		.sidebar-collapsed .menu-button {
+			display: grid;
+		}
+	}
+
 	@media (max-width: 820px) {
 		.sidebar {
 			position: fixed;
@@ -1973,6 +2032,10 @@
 		.mobile-close,
 		.menu-button {
 			display: grid;
+		}
+
+		.desktop-collapse {
+			display: none;
 		}
 
 		.menu-button {

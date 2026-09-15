@@ -8,6 +8,7 @@
 		| 'freeform'
 		| 'menu'
 		| 'note'
+		| 'panel-left'
 		| 'stack'
 		| 'trash'
 		| 'zoom-in'
@@ -55,6 +56,9 @@
 			d="M5 3.5h14a1.5 1.5 0 0 1 1.5 1.5v10L15 20.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5Z"
 		/>
 		<path d="M15 20.5V16a1 1 0 0 1 1-1h4.5" />
+	{:else if name === 'panel-left'}
+		<rect x="3.5" y="4" width="17" height="16" rx="2.5" />
+		<path d="M9 4v16" />
 	{:else if name === 'stack'}
 		<rect x="5" y="4" width="14" height="5" rx="1.5" />
 		<rect x="5" y="11" width="14" height="4" rx="1.5" />

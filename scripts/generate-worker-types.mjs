@@ -12,6 +12,9 @@ const generatedTypes = readFileSync(typesPath, 'utf8');
 const stableTypes = generatedTypes
 	.replace(/ \(hash: [a-f0-9]+\)/, '')
 	.replace(/^[ \t]*mainModule: typeof import\(["'][^"']*\.svelte-kit\/[^"']*["']\);\r?\n/m, '')
-	.replace(/\n([ \t]*)interface GlobalProps \{\r?\n\1\}\r?\n/, '\n');
+	.replace(
+		/(declare namespace Cloudflare \{\r?\n)([ \t]*)interface GlobalProps \{\r?\n\2\}\r?\n/,
+		'$1'
+	);
 
 writeFileSync(typesPath, stableTypes);

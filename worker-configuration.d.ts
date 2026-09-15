@@ -3,6 +3,7 @@
 // Runtime types generated with workerd@1.20260911.1 2026-09-15 nodejs_als
 interface __BaseEnv_Env {
 	ASSETS: Fetcher;
+	WORKSPACE: DurableObjectNamespace /* WorkspaceDurableObject from tack-storage */;
 }
 declare namespace Cloudflare {
 	interface Env extends __BaseEnv_Env {}

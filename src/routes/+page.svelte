@@ -3,12 +3,15 @@
 	import { tick } from 'svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import {
-		createInitialBoards,
 		type Board,
 		type BoardSection,
 		type Note,
-		type NoteColor
+		type NoteColor,
+		type WorkspaceState
 	} from '$lib/board';
+	import type { PageData } from './$types';
+
+	let { data }: { data: PageData } = $props();
 
 	const NOTE_WIDTH = 216;
 	const NOTE_HEIGHT = 150;
@@ -57,17 +60,53 @@
 				startHeight: number;
 		  };
 
-	let boards = $state(createInitialBoards());
-	let activeBoardId = $state(boards[0].id);
+	// These are intentionally local, mutable copies of the server-loaded workspace.
+	// svelte-ignore state_referenced_locally
+	let boards = $state(data.workspace.boards);
+	// svelte-ignore state_referenced_locally
+	let activeBoardId = $state(data.workspace.activeBoardId);
 	let canvasElement: HTMLElement;
 	let boardTitleInput: HTMLInputElement;
 	let interaction = $state<Interaction>();
 	let selectedNoteId = $state<string>();
 	let selectedSectionId = $state<string>();
 	let sidebarOpen = $state(false);
+	let autosaveReady = false;
+	let saveTimer: ReturnType<typeof setTimeout> | undefined;
+	let saveChain = Promise.resolve();
 
 	let activeBoard = $derived(boards.find((board) => board.id === activeBoardId) ?? boards[0]);
 	let zoomLabel = $derived(`${Math.round(activeBoard.viewport.scale * 100)}%`);
+
+	function queueWorkspaceSave(workspace: WorkspaceState) {
+		saveChain = saveChain
+			.then(async () => {
+				const response = await fetch('/api/workspace', {
+					method: 'PUT',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify(workspace)
+				});
+				if (!response.ok) throw new Error(`Workspace save failed with ${response.status}`);
+			})
+			.catch((error: unknown) => console.error(error));
+	}
+
+	$effect(() => {
+		const workspace: WorkspaceState = {
+			version: 1,
+			activeBoardId,
+			boards: $state.snapshot(boards)
+		};
+
+		if (!autosaveReady) {
+			autosaveReady = true;
+			return;
+		}
+
+		clearTimeout(saveTimer);
+		saveTimer = setTimeout(() => queueWorkspaceSave(workspace), 450);
+		return () => clearTimeout(saveTimer);
+	});
 
 	function clamp(value: number, min: number, max: number) {
 		return Math.min(Math.max(value, min), max);
@@ -139,7 +178,7 @@
 	}
 
 	function deleteBoard(board: Board) {
-		if (boards.length === 1) return;
+		if (board.protected || boards.length === 1) return;
 		if (!confirm(`Delete "${board.title}" and all of its notes and sections?`)) return;
 
 		const index = boards.findIndex((candidate) => candidate.id === board.id);
@@ -625,8 +664,12 @@
 						</button>
 						<button
 							aria-label={`Delete ${board.title}`}
-							title={boards.length === 1 ? 'At least one board is required' : 'Delete board'}
-							disabled={boards.length === 1}
+							title={board.protected
+								? 'This recovered board is protected'
+								: boards.length === 1
+									? 'At least one board is required'
+									: 'Delete board'}
+							disabled={board.protected || boards.length === 1}
 							onclick={() => deleteBoard(board)}
 						>
 							<Icon name="trash" size={14} />
@@ -638,10 +681,13 @@
 
 		<div class="sidebar-foot">
 			<div class="privacy-dot"></div>
-			<div>
+			<div class="privacy-copy">
 				<strong>Only you</strong>
 				<span>This workspace is private</span>
 			</div>
+			<form method="POST" action="/logout">
+				<button type="submit">Log out</button>
+			</form>
 		</div>
 	</aside>
 
@@ -997,7 +1043,7 @@
 	}
 
 	.workspace-card div:last-child,
-	.sidebar-foot div:last-child {
+	.privacy-copy {
 		display: flex;
 		min-width: 0;
 		flex-direction: column;
@@ -1181,6 +1227,23 @@
 		gap: 10px;
 		border-top: 1px solid var(--line);
 		padding: 14px 9px 2px;
+	}
+
+	.sidebar-foot form {
+		margin-left: auto;
+	}
+
+	.sidebar-foot button {
+		border: 0;
+		background: none;
+		padding: 5px 0 5px 5px;
+		color: var(--muted);
+		font-size: 10px;
+		cursor: pointer;
+	}
+
+	.sidebar-foot button:hover {
+		color: var(--ink);
 	}
 
 	.privacy-dot {

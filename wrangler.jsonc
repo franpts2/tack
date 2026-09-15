@@ -8,6 +8,15 @@
 		"binding": "ASSETS",
 		"directory": ".svelte-kit/cloudflare"
 	},
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "WORKSPACE",
+				"class_name": "WorkspaceDurableObject",
+				"script_name": "tack-storage"
+			}
+		]
+	},
 	"workers_dev": true,
 	"preview_urls": true
 }

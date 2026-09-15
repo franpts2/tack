@@ -1,0 +1,19 @@
+src/lib/server/auth.ts
+  s_f408b818a89ac5::t_7072e1cb49a69c 5,15-16,18-20,96-98,163,194,203-215,218,266-267,272-273,277-300,309-310,314,318
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "bc4fe6991cd8445ec7a6725ca84ef0f2c94c97a8",
+  "prompts": {},
+  "sessions": {
+    "s_f408b818a89ac5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_f5b9034e5ffe8tRmYVVP7TP32e",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "francisca <francisca@cloudflare.com>"
+    }
+  }
+}

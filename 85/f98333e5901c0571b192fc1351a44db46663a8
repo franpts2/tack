@@ -1,0 +1,21 @@
+scripts/generate-worker-types.mjs
+  s_7b3c71f8c2e2f6::t_a2ae5db7586acf 1-17
+worker-configuration.d.ts
+  s_7b3c71f8c2e2f6::t_b17d5ca72d8063 2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "85f98333e5901c0571b192fc1351a44db46663a8",
+  "prompts": {},
+  "sessions": {
+    "s_7b3c71f8c2e2f6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_f5bb35e84ffeVrlFK4KXdKqZhj",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "francisca <francisca@cloudflare.com>"
+    }
+  }
+}

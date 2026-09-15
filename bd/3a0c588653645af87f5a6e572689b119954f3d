@@ -1,0 +1,27 @@
+package-lock.json
+  s_f408b818a89ac5::t_9df0ab7bb0cac9 11,32,86-104,106-108,123-125,140-142,157-159,174-176,2444-2454,2462-2468,2730-2842,2893-2902,2957-2966,2983-2989,3000-3006,3121-3127,3416-3425,3436-3445,4036-4038,4045,4690-4696,4722-4735,4901-4917,4935-4944,5169-5258,5275-5291,5303-5305,5316-5320,5338-5340,5348,5351,5365,5453-5462
+test/auth.test.ts
+  s_f408b818a89ac5::t_8f1214756b9158 1-75
+test/helpers.ts
+  s_f408b818a89ac5::t_a43d3a64d79b1d 1-41
+test/workspace.test.ts
+  s_f408b818a89ac5::t_134d7197100801 1-82
+worker-configuration.d.ts
+  s_f408b818a89ac5::t_de6ba8e6f5c549 3,13409,13416-13434,15330,15369-15508,15545-15548
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "bd3a0c588653645af87f5a6e572689b119954f3d",
+  "prompts": {},
+  "sessions": {
+    "s_f408b818a89ac5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_f5b9034e5ffe8tRmYVVP7TP32e",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "francisca <francisca@cloudflare.com>"
+    }
+  }
+}

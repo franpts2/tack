@@ -3,6 +3,7 @@
 		| 'add'
 		| 'board'
 		| 'close'
+		| 'edit'
 		| 'fit'
 		| 'freeform'
 		| 'menu'
@@ -39,6 +40,9 @@
 		<path d="M8 8h3v3H8zM14 8h2v6h-2zM8 14h3v2H8z" />
 	{:else if name === 'close'}
 		<path d="m6 6 12 12M18 6 6 18" />
+	{:else if name === 'edit'}
+		<path d="m4 20 4.2-1 10.6-10.6a2.1 2.1 0 0 0-3-3L5.2 16Z" />
+		<path d="m14.5 6.7 2.8 2.8" />
 	{:else if name === 'fit'}
 		<path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5" />
 	{:else if name === 'freeform'}

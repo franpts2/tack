@@ -60,6 +60,7 @@
 	let boards = $state(createInitialBoards());
 	let activeBoardId = $state(boards[0].id);
 	let canvasElement: HTMLElement;
+	let boardTitleInput: HTMLInputElement;
 	let interaction = $state<Interaction>();
 	let selectedNoteId = $state<string>();
 	let selectedSectionId = $state<string>();
@@ -124,6 +125,26 @@
 
 		boards.push(board);
 		selectBoard(board.id);
+	}
+
+	async function editBoard(boardId: string) {
+		selectBoard(boardId);
+		await tick();
+		boardTitleInput.focus();
+		boardTitleInput.select();
+	}
+
+	function finishBoardTitle() {
+		activeBoard.title = activeBoard.title.trim() || 'Untitled board';
+	}
+
+	function deleteBoard(board: Board) {
+		if (boards.length === 1) return;
+		if (!confirm(`Delete "${board.title}" and all of its notes and sections?`)) return;
+
+		const index = boards.findIndex((candidate) => candidate.id === board.id);
+		boards.splice(index, 1);
+		if (board.id === activeBoardId) selectBoard(boards[Math.min(index, boards.length - 1)].id);
 	}
 
 	async function addNote() {
@@ -544,19 +565,38 @@
 
 		<nav class="board-list" aria-label="Your boards">
 			{#each boards as board (board.id)}
-				<button
-					class:active={board.id === activeBoardId}
-					aria-current={board.id === activeBoardId ? 'page' : undefined}
-					onclick={() => selectBoard(board.id)}
-				>
-					<span class="board-swatch {board.accent}">
-						<Icon name="board" size={16} strokeWidth={1.7} />
-					</span>
-					<span class="board-copy">
-						<strong>{board.title}</strong>
-						<small>{board.notes.length} {board.notes.length === 1 ? 'note' : 'notes'}</small>
-					</span>
-				</button>
+				<div class:active={board.id === activeBoardId} class="board-list-item">
+					<button
+						class="board-select"
+						aria-current={board.id === activeBoardId ? 'page' : undefined}
+						onclick={() => selectBoard(board.id)}
+					>
+						<span class="board-swatch {board.accent}">
+							<Icon name="board" size={16} strokeWidth={1.7} />
+						</span>
+						<span class="board-copy">
+							<strong>{board.title}</strong>
+							<small>{board.notes.length} {board.notes.length === 1 ? 'note' : 'notes'}</small>
+						</span>
+					</button>
+					<div class="board-actions">
+						<button
+							aria-label={`Edit ${board.title}`}
+							title="Edit board"
+							onclick={() => editBoard(board.id)}
+						>
+							<Icon name="edit" size={14} />
+						</button>
+						<button
+							aria-label={`Delete ${board.title}`}
+							title={boards.length === 1 ? 'At least one board is required' : 'Delete board'}
+							disabled={boards.length === 1}
+							onclick={() => deleteBoard(board)}
+						>
+							<Icon name="trash" size={14} />
+						</button>
+					</div>
+				</div>
 			{/each}
 		</nav>
 
@@ -577,7 +617,19 @@
 				</button>
 				<div>
 					<span class="eyebrow">Board</span>
-					<h1>{activeBoard.title}</h1>
+					<h1>
+						<input
+							bind:this={boardTitleInput}
+							bind:value={activeBoard.title}
+							aria-label="Board title"
+							spellcheck="false"
+							onblur={finishBoardTitle}
+							onkeydown={(event) => {
+								if (event.key === 'Enter') event.currentTarget.blur();
+							}}
+						/>
+						<span class="title-edit-icon"><Icon name="edit" size={12} /></span>
+					</h1>
 				</div>
 			</div>
 
@@ -800,7 +852,7 @@
 	.brand,
 	.workspace-card,
 	.board-heading,
-	.board-list button,
+	.board-select,
 	.sidebar-foot,
 	.title-group,
 	.topbar-actions,
@@ -938,24 +990,70 @@
 		overflow: auto;
 	}
 
-	.board-list button {
+	.board-list-item {
+		position: relative;
+		border-radius: 11px;
+		transition: background 140ms ease;
+	}
+
+	.board-select {
 		width: 100%;
 		gap: 10px;
 		border-radius: 11px;
-		padding: 8px;
+		padding: 8px 60px 8px 8px;
 		text-align: left;
 		cursor: pointer;
-		transition:
-			background 140ms ease,
-			transform 140ms ease;
 	}
 
-	.board-list button:hover {
+	.board-list-item:hover {
 		background: #f0f2ed;
 	}
 
-	.board-list button.active {
+	.board-list-item.active {
 		background: #ebece7;
+	}
+
+	.board-actions {
+		position: absolute;
+		top: 50%;
+		right: 5px;
+		display: flex;
+		gap: 1px;
+		transform: translateY(-50%);
+		opacity: 0;
+		transition: opacity 120ms ease;
+		pointer-events: none;
+	}
+
+	.board-list-item:hover .board-actions,
+	.board-list-item:focus-within .board-actions,
+	.board-list-item.active .board-actions {
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	.board-actions button {
+		display: grid;
+		width: 25px;
+		height: 28px;
+		place-items: center;
+		border-radius: 7px;
+		color: #686e64;
+		cursor: pointer;
+	}
+
+	.board-actions button:hover {
+		background: rgba(255, 255, 255, 0.72);
+		color: #282b26;
+	}
+
+	.board-actions button:last-child:hover {
+		color: #914d4d;
+	}
+
+	.board-actions button:disabled {
+		cursor: not-allowed;
+		opacity: 0.35;
 	}
 
 	.board-swatch {
@@ -1066,10 +1164,42 @@
 	}
 
 	h1 {
+		display: flex;
+		align-items: center;
+		gap: 5px;
 		margin: 0;
 		font-size: 16px;
 		font-weight: 650;
 		letter-spacing: -0.025em;
+	}
+
+	h1 input {
+		width: min(300px, 42vw);
+		border: 0;
+		border-bottom: 1px solid transparent;
+		outline: 0;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		letter-spacing: inherit;
+		transition: border-color 120ms ease;
+	}
+
+	.title-edit-icon {
+		display: flex;
+		color: #969b92;
+		opacity: 0;
+		transition: opacity 120ms ease;
+	}
+
+	h1:hover input,
+	h1 input:focus {
+		border-color: #bfc3ba;
+	}
+
+	h1:hover .title-edit-icon,
+	h1:focus-within .title-edit-icon {
+		opacity: 1;
 	}
 
 	.topbar-actions {
@@ -1610,7 +1740,8 @@
 			display: none;
 		}
 
-		h1 {
+		h1,
+		h1 input {
 			max-width: 135px;
 			overflow: hidden;
 			font-size: 14px;

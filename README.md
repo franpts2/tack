@@ -1,42 +1,39 @@
-# sv
+# Tack
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+A minimal spatial board for organizing thoughts with sticky notes and flexible sections.
 
-## Creating a project
+## Stack
 
-If you're seeing this, you've probably already done this step. Congrats!
+- SvelteKit with TypeScript
+- Tailwind CSS
+- Cloudflare Workers
+- ESLint and Prettier
 
-```sh
-# create a new project
-npx sv create my-app
-```
+## Development
 
-To recreate this project with the same configuration:
-
-```sh
-# recreate this project
-npx sv@0.17.0 create --template minimal --types ts --install npm tack
-```
-
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
+Install dependencies and start the local development server:
 
 ```sh
+npm install
 npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
 ```
 
-## Building
-
-To create a production version of your app:
+## Quality checks
 
 ```sh
+npm run check
+npm run lint
 npm run build
 ```
 
-You can preview the production build with `npm run preview`.
+Run `npm run format` to format the codebase. After changing bindings in `wrangler.jsonc`, run
+`npm run gen` to refresh the generated Worker types.
 
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+## Deployment
+
+Authenticate Wrangler with the intended Cloudflare account, then build and deploy the Worker:
+
+```sh
+npx wrangler login
+npm run deploy
+```

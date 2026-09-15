@@ -1,12 +1,14 @@
 {
 	"$schema": "./node_modules/wrangler/config-schema.json",
 	"name": "tack",
+	"account_id": "8c6c4cdbfb041f1962b8d17b119db3ae",
 	"compatibility_date": "2026-09-15",
 	"compatibility_flags": ["nodejs_als"],
 	"main": ".svelte-kit/cloudflare/_worker.js",
 	"assets": {
 		"binding": "ASSETS",
-		"directory": ".svelte-kit/cloudflare"
+		"directory": ".svelte-kit/cloudflare",
+		"run_worker_first": true
 	},
 	"durable_objects": {
 		"bindings": [

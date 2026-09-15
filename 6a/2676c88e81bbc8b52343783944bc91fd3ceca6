@@ -1,0 +1,19 @@
+src/routes/+page.svelte
+  s_f408b818a89ac5::t_ca91f6c2b7020d 62-70,85-86,91-95,104,106-115,118-132,135-199,208,214-217,220-221,871,873,882-894,1534-1537,1540,1547-1647,2270-2282,2338-2341
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "6a2676c88e81bbc8b52343783944bc91fd3ceca6",
+  "prompts": {},
+  "sessions": {
+    "s_f408b818a89ac5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_f5b9034e5ffe8tRmYVVP7TP32e",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "francisca <francisca@cloudflare.com>"
+    }
+  }
+}

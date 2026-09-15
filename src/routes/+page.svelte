@@ -434,8 +434,18 @@
 	}
 
 	function handleWheel(event: WheelEvent) {
-		event.preventDefault();
 		const viewport = activeBoard.viewport;
+		const textarea = event.target instanceof HTMLTextAreaElement ? event.target : undefined;
+		const maxScroll = textarea ? textarea.scrollHeight - textarea.clientHeight : 0;
+		const canScrollTextarea =
+			!event.ctrlKey &&
+			!event.metaKey &&
+			textarea &&
+			((event.deltaY < 0 && textarea.scrollTop > 0) ||
+				(event.deltaY > 0 && textarea.scrollTop < maxScroll - 1));
+
+		if (canScrollTextarea) return;
+		event.preventDefault();
 
 		if (event.ctrlKey || event.metaKey) {
 			const bounds = canvasElement.getBoundingClientRect();
@@ -1603,6 +1613,8 @@
 	.sticky-note textarea {
 		width: 100%;
 		height: 101px;
+		overflow-x: hidden;
+		overflow-y: auto;
 		resize: none;
 		border: 0;
 		outline: 0;
@@ -1613,7 +1625,35 @@
 		font-weight: 540;
 		line-height: 1.45;
 		letter-spacing: -0.012em;
+		scrollbar-color: transparent transparent;
+		scrollbar-width: thin;
 		user-select: text;
+	}
+
+	.sticky-note textarea::-webkit-scrollbar {
+		width: 7px;
+	}
+
+	.sticky-note textarea::-webkit-scrollbar-track,
+	.sticky-note textarea::-webkit-scrollbar-corner {
+		background: transparent;
+	}
+
+	.sticky-note textarea::-webkit-scrollbar-thumb {
+		border: 2px solid transparent;
+		border-radius: 999px;
+		background: transparent;
+		background-clip: padding-box;
+	}
+
+	.sticky-note:hover textarea,
+	.sticky-note textarea:focus {
+		scrollbar-color: rgba(48, 51, 45, 0.28) transparent;
+	}
+
+	.sticky-note:hover textarea::-webkit-scrollbar-thumb,
+	.sticky-note textarea:focus::-webkit-scrollbar-thumb {
+		background-color: rgba(48, 51, 45, 0.28);
 	}
 
 	.sticky-note textarea::placeholder {

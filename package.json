@@ -13,7 +13,10 @@
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write .",
-		"gen": "node scripts/generate-worker-types.mjs"
+		"gen": "node scripts/generate-worker-types.mjs",
+		"user:create": "node scripts/manage-user.mjs create",
+		"user:password": "node scripts/manage-user.mjs password",
+		"user:revoke": "node scripts/manage-user.mjs revoke"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
@@ -26,6 +29,7 @@
 		"eslint-config-prettier": "^10.1.8",
 		"eslint-plugin-svelte": "^3.19.0",
 		"globals": "^17.6.0",
+		"jsonc-parser": "^3.3.1",
 		"prettier": "^3.8.3",
 		"prettier-plugin-svelte": "^4.1.0",
 		"prettier-plugin-tailwindcss": "^0.8.0",

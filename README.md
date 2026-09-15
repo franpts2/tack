@@ -28,6 +28,30 @@ Password: Tack-Janedoe-Dev-2026!
 
 Production accounts, sessions, login rate limits, and isolated workspaces are stored in D1.
 
+## Account management
+
+Create an account with a hidden password prompt:
+
+```sh
+npm run user:create -- johndoe --remote
+```
+
+Rotate a password or revoke all active sessions:
+
+```sh
+npm run user:password -- johndoe --remote
+npm run user:revoke -- johndoe --remote
+```
+
+Password changes also revoke every active D1 session. Each command requires an explicit `--remote`
+or `--local` target, and remote changes display the account and database before requiring typed
+confirmation. Apply the D1 migrations before managing accounts in a new environment:
+
+```sh
+npx wrangler d1 migrations apply tack-db --local
+npx wrangler d1 migrations apply tack-db --remote
+```
+
 ## Quality checks
 
 ```sh
@@ -49,5 +73,5 @@ npx wrangler d1 migrations apply tack-db --remote
 npm run deploy
 ```
 
-Provision production accounts directly in D1 using salted PBKDF2-SHA256 password hashes with
-100,000 iterations. The built-in development password is not enabled in production.
+Account commands store salted PBKDF2-SHA256 password hashes with 100,000 iterations. The built-in
+development password is not enabled in production.

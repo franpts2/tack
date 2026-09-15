@@ -4,13 +4,11 @@ declare global {
 	namespace App {
 		interface Locals {
 			userId: string;
+			username: string;
 		}
 
 		interface Platform {
-			env: Env & {
-				TACK_USERS?: string;
-				TACK_SESSION_SECRET?: string;
-			};
+			env: Env;
 			ctx: ExecutionContext;
 			caches: CacheStorage;
 			cf?: IncomingRequestCfProperties;

@@ -1,10 +1,10 @@
 import {
 	authenticateAccount,
+	authIsConfigured,
 	clearLoginAttempts,
 	consumeLoginAttempt,
-	createSessionToken,
+	createSession,
 	getAuthenticatedUser,
-	getAuthConfig,
 	sessionCookie,
 	sessionCookieOptions
 } from '$lib/server/auth';
@@ -17,8 +17,7 @@ export const load: PageServerLoad = async ({ cookies, platform }) => {
 
 export const actions: Actions = {
 	default: async ({ cookies, getClientAddress, platform, request, url }) => {
-		const config = getAuthConfig(platform);
-		if (!config) return fail(503, { unavailable: true });
+		if (!authIsConfigured(platform)) return fail(503, { unavailable: true });
 
 		const form = await request.formData();
 		const usernameInput = form.get('username');
@@ -42,15 +41,20 @@ export const actions: Actions = {
 			return fail(503, { unavailable: true, username: submittedUsername });
 		}
 
-		const username = await authenticateAccount(submittedUsername, password, config.users);
-		if (!username) {
+		let user;
+		try {
+			user = await authenticateAccount(platform, submittedUsername, password);
+		} catch {
+			return fail(503, { unavailable: true, username: submittedUsername });
+		}
+		if (!user) {
 			return fail(400, { incorrect: true, username: submittedUsername });
 		}
 		await clearLoginAttempts(platform, clientId).catch(() => undefined);
 
 		cookies.set(
 			sessionCookie,
-			await createSessionToken(username, password, config.sessionSecret),
+			await createSession(platform, user),
 			sessionCookieOptions(url.protocol === 'https:')
 		);
 		redirect(303, '/');

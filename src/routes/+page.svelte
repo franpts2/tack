@@ -663,10 +663,10 @@
 		</div>
 
 		<div class="workspace-card">
-			<div class="avatar">{data.userId.slice(0, 2).toUpperCase()}</div>
+			<div class="avatar">{data.username.slice(0, 2).toUpperCase()}</div>
 			<div>
 				<strong>My workspace</strong>
-				<span>@{data.userId}</span>
+				<span>@{data.username}</span>
 			</div>
 		</div>
 
@@ -721,7 +721,7 @@
 		<div class="sidebar-foot">
 			<div class="privacy-dot"></div>
 			<div class="privacy-copy">
-				<strong>{data.userId}</strong>
+				<strong>{data.username}</strong>
 				<span>This workspace is private</span>
 			</div>
 			<form method="POST" action="/logout">

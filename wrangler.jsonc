@@ -19,6 +19,14 @@
 			}
 		]
 	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "tack-db",
+			"database_id": "c600a929-f86b-4c9d-8892-97f32b555552",
+			"migrations_dir": "migrations"
+		}
+	],
 	"workers_dev": true,
 	"preview_urls": true
 }

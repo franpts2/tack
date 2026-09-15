@@ -1,5 +1,4 @@
 import { dev } from '$app/environment';
-import { env } from '$env/dynamic/private';
 import type { Cookies } from '@sveltejs/kit';
 
 export const sessionCookie = 'tack_session';
@@ -10,10 +9,34 @@ export const developmentAccount = {
 
 const sessionLifetime = 60 * 60 * 24 * 30;
 const usernamePattern = /^[a-z0-9][a-z0-9_-]{2,31}$/;
+const dummySalt = 'AAAAAAAAAAAAAAAAAAAAAA';
+const dummyHash = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+const dummyIterations = 210_000;
+const devSessionSecret = 'tack-development-session-secret';
 
-export interface AuthConfig {
-	users: Record<string, string>;
-	sessionSecret: string;
+export interface AuthenticatedUser {
+	id: string;
+	username: string;
+	sessionVersion: number;
+}
+
+interface UserRow {
+	id: string;
+	username: string;
+	password_salt: string;
+	password_hash: string;
+	password_iterations: number;
+	session_version: number;
+}
+
+interface SessionRow {
+	id: string;
+	username: string;
+	session_version: number;
+}
+
+export function authIsConfigured(platform: App.Platform | undefined): boolean {
+	return Boolean(platform?.env.DB) || dev;
 }
 
 export function normalizeUsername(value: string): string | undefined {
@@ -21,50 +44,25 @@ export function normalizeUsername(value: string): string | undefined {
 	return usernamePattern.test(username) ? username : undefined;
 }
 
-function parseUsers(value: string): Record<string, string> | undefined {
-	try {
-		const parsed: unknown = JSON.parse(value);
-		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
-
-		const users: Record<string, string> = Object.create(null);
-		for (const [key, password] of Object.entries(parsed)) {
-			const username = normalizeUsername(key);
-			if (
-				!username ||
-				typeof password !== 'string' ||
-				password.length === 0 ||
-				password.length > 256
-			) {
-				return undefined;
-			}
-			if (Object.hasOwn(users, username)) return undefined;
-			users[username] = password;
-		}
-		return Object.keys(users).length > 0 ? users : undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-export function getAuthConfig(platform: App.Platform | undefined): AuthConfig | undefined {
-	const configuredUsers = platform?.env.TACK_USERS ?? env.TACK_USERS;
-	const users = configuredUsers
-		? parseUsers(configuredUsers)
-		: dev
-			? { [developmentAccount.username]: developmentAccount.password }
-			: undefined;
-	const sessionSecret =
-		platform?.env.TACK_SESSION_SECRET ??
-		env.TACK_SESSION_SECRET ??
-		(dev ? 'tack-development-session-secret' : undefined);
-	if (!users || !sessionSecret) return undefined;
-	return { users, sessionSecret };
-}
-
 function encodeBase64Url(bytes: Uint8Array): string {
 	let binary = '';
 	for (const byte of bytes) binary += String.fromCharCode(byte);
 	return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+}
+
+function decodeBase64Url(value: string): Uint8Array<ArrayBuffer> {
+	const base64 = value.replaceAll('-', '+').replaceAll('_', '/');
+	const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='));
+	const bytes = new Uint8Array(binary.length);
+	for (let index = 0; index < binary.length; index += 1) {
+		bytes[index] = binary.charCodeAt(index);
+	}
+	return bytes;
+}
+
+async function sha256(value: string): Promise<string> {
+	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+	return encodeBase64Url(new Uint8Array(digest));
 }
 
 async function sign(value: string, secret: string): Promise<string> {
@@ -79,10 +77,6 @@ async function sign(value: string, secret: string): Promise<string> {
 	return encodeBase64Url(new Uint8Array(signature));
 }
 
-async function credentialTag(username: string, password: string, secret: string): Promise<string> {
-	return sign(`account:${username}:${password}`, secret);
-}
-
 function equalConstantTime(left: string, right: string): boolean {
 	const leftBytes = new TextEncoder().encode(left);
 	const rightBytes = new TextEncoder().encode(right);
@@ -93,96 +87,224 @@ function equalConstantTime(left: string, right: string): boolean {
 	return difference === 0;
 }
 
-async function passwordMatches(input: string, expected: string): Promise<boolean> {
-	const digest = async (value: string) =>
-		encodeBase64Url(
-			new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))
-		);
-	const [inputHash, expectedHash] = await Promise.all([digest(input), digest(expected)]);
-	return equalConstantTime(inputHash, expectedHash);
+async function derivePassword(password: string, salt: string, iterations: number): Promise<string> {
+	const key = await crypto.subtle.importKey(
+		'raw',
+		new TextEncoder().encode(password),
+		'PBKDF2',
+		false,
+		['deriveBits']
+	);
+	const bits = await crypto.subtle.deriveBits(
+		{
+			name: 'PBKDF2',
+			hash: 'SHA-256',
+			iterations,
+			salt: decodeBase64Url(salt)
+		},
+		key,
+		256
+	);
+	return encodeBase64Url(new Uint8Array(bits));
+}
+
+async function devPasswordMatches(password: string): Promise<boolean> {
+	const [input, expected] = await Promise.all([
+		sha256(password),
+		sha256(developmentAccount.password)
+	]);
+	return equalConstantTime(input, expected);
 }
 
 export async function authenticateAccount(
+	platform: App.Platform | undefined,
 	usernameInput: string,
-	password: string,
-	users: Record<string, string>
-): Promise<string | undefined> {
+	password: string
+): Promise<AuthenticatedUser | undefined> {
 	const username = normalizeUsername(usernameInput);
 	if (!username) return undefined;
-	const accountExists = Object.hasOwn(users, username);
-	const expectedPassword = accountExists ? users[username] : 'invalid-account-password';
-	const matches = await passwordMatches(password, expectedPassword);
-	return accountExists && matches ? username : undefined;
+
+	let user: UserRow | null = null;
+	const database = platform?.env.DB;
+	if (database) {
+		try {
+			user = await database
+				.prepare(
+					`SELECT id, username, password_salt, password_hash, password_iterations, session_version
+					 FROM users WHERE username = ?`
+				)
+				.bind(username)
+				.first<UserRow>();
+		} catch (error) {
+			if (!dev) throw error;
+		}
+	}
+
+	if (user) {
+		const passwordHash = await derivePassword(
+			password,
+			user.password_salt,
+			user.password_iterations
+		);
+		return equalConstantTime(passwordHash, user.password_hash)
+			? { id: user.id, username: user.username, sessionVersion: user.session_version }
+			: undefined;
+	}
+
+	if (dev && username === developmentAccount.username && (await devPasswordMatches(password))) {
+		return { id: 'development-janedoe', username, sessionVersion: 1 };
+	}
+
+	await derivePassword(password, dummySalt, dummyIterations).then((hash) =>
+		equalConstantTime(hash, dummyHash)
+	);
+	return undefined;
 }
 
-export async function createSessionToken(
-	username: string,
-	password: string,
-	secret: string
-): Promise<string> {
+function createDevSession(user: AuthenticatedUser): Promise<string> {
 	const expiresAt = Math.floor(Date.now() / 1000) + sessionLifetime;
-	const tag = await credentialTag(username, password, secret);
-	const payload = `${username}.${expiresAt.toString(36)}.${tag}`;
-	return `${payload}.${await sign(payload, secret)}`;
+	const payload = `${user.username}.${expiresAt.toString(36)}`;
+	return sign(payload, devSessionSecret).then((signature) => `dev.${payload}.${signature}`);
 }
 
-export async function verifySessionToken(
-	token: string | undefined,
-	config: AuthConfig
-): Promise<string | undefined> {
-	if (!token) return undefined;
-	const [usernameInput, expiresInput, tag, signature, extra] = token.split('.');
+async function readDevSession(token: string): Promise<AuthenticatedUser | undefined> {
+	const [prefix, usernameInput, expiresInput, signature, extra] = token.split('.');
 	const username = normalizeUsername(usernameInput ?? '');
-	if (!username || !expiresInput || !tag || !signature || extra) return undefined;
-	const password = config.users[username];
-	if (!password) return undefined;
+	if (
+		prefix !== 'dev' ||
+		username !== developmentAccount.username ||
+		!expiresInput ||
+		!signature ||
+		extra
+	) {
+		return undefined;
+	}
 	const expiresAt = Number.parseInt(expiresInput, 36);
 	if (!Number.isFinite(expiresAt) || expiresAt <= Math.floor(Date.now() / 1000)) return undefined;
-	const payload = `${username}.${expiresInput}.${tag}`;
-	const [validSignature, currentTag] = await Promise.all([
-		sign(payload, config.sessionSecret),
-		credentialTag(username, password, config.sessionSecret)
-	]);
-	return equalConstantTime(signature, validSignature) && equalConstantTime(tag, currentTag)
-		? username
+	const expected = await sign(`${username}.${expiresInput}`, devSessionSecret);
+	return equalConstantTime(signature, expected)
+		? { id: 'development-janedoe', username, sessionVersion: 1 }
 		: undefined;
+}
+
+export async function createSession(
+	platform: App.Platform | undefined,
+	user: AuthenticatedUser
+): Promise<string> {
+	const database = platform?.env.DB;
+	if (database && user.id !== 'development-janedoe') {
+		try {
+			const token = encodeBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+			const now = Date.now();
+			await database.batch([
+				database.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now),
+				database
+					.prepare(
+						`INSERT INTO sessions (token_hash, user_id, session_version, expires_at, created_at)
+						 VALUES (?, ?, ?, ?, ?)`
+					)
+					.bind(
+						await sha256(token),
+						user.id,
+						user.sessionVersion,
+						now + sessionLifetime * 1000,
+						now
+					)
+			]);
+			return token;
+		} catch (error) {
+			if (!dev) throw error;
+		}
+	}
+
+	if (dev) return createDevSession(user);
+	throw new Error('D1 authentication is not configured');
 }
 
 export async function getAuthenticatedUser(
 	cookies: Cookies,
 	platform: App.Platform | undefined
-): Promise<string | undefined> {
-	const config = getAuthConfig(platform);
-	if (!config) return undefined;
-	return verifySessionToken(cookies.get(sessionCookie), config);
+): Promise<AuthenticatedUser | undefined> {
+	const token = cookies.get(sessionCookie);
+	if (!token) return undefined;
+
+	const database = platform?.env.DB;
+	if (database) {
+		try {
+			const row = await database
+				.prepare(
+					`SELECT users.id, users.username, users.session_version
+					 FROM sessions JOIN users ON users.id = sessions.user_id
+					 WHERE sessions.token_hash = ? AND sessions.expires_at > ?
+					 AND sessions.session_version = users.session_version`
+				)
+				.bind(await sha256(token), Date.now())
+				.first<SessionRow>();
+			if (row) {
+				return { id: row.id, username: row.username, sessionVersion: row.session_version };
+			}
+		} catch (error) {
+			if (!dev) throw error;
+		}
+	}
+
+	return dev && token.startsWith('dev.') ? readDevSession(token) : undefined;
+}
+
+export async function deleteSession(
+	platform: App.Platform | undefined,
+	token: string | undefined
+): Promise<void> {
+	const database = platform?.env.DB;
+	if (!database || !token || token.startsWith('dev.')) return;
+	await database
+		.prepare('DELETE FROM sessions WHERE token_hash = ?')
+		.bind(await sha256(token))
+		.run();
 }
 
 export async function consumeLoginAttempt(
 	platform: App.Platform | undefined,
 	clientId: string
 ): Promise<boolean> {
-	const namespace = platform?.env.WORKSPACE;
-	if (!namespace) return true;
-	const stub = namespace.get(namespace.idFromName(`login:${clientId}`));
-	const response = await stub.fetch('https://workspace.internal/login-attempt', { method: 'POST' });
-	if (dev && !response.ok) return true;
-	if (response.status === 429) return false;
-	if (!response.ok) throw new Error(`Login rate limit failed with ${response.status}`);
-	return true;
+	const database = platform?.env.DB;
+	if (!database) return dev;
+	const now = Date.now();
+	const resetAt = now + 10 * 60 * 1000;
+
+	try {
+		await database.prepare('DELETE FROM login_attempts WHERE reset_at <= ?').bind(now).run();
+		const attempt = await database
+			.prepare(
+				`INSERT INTO login_attempts (client_key, attempt_count, reset_at) VALUES (?, 1, ?)
+				 ON CONFLICT(client_key) DO UPDATE SET
+				 attempt_count = CASE WHEN login_attempts.reset_at <= ? THEN 1 ELSE login_attempts.attempt_count + 1 END,
+				 reset_at = CASE WHEN login_attempts.reset_at <= ? THEN excluded.reset_at ELSE login_attempts.reset_at END
+				 RETURNING attempt_count`
+			)
+			.bind(await sha256(clientId), resetAt, now, now)
+			.first<{ attempt_count: number }>();
+		return Boolean(attempt && attempt.attempt_count <= 10);
+	} catch (error) {
+		if (dev) return true;
+		throw error;
+	}
 }
 
 export async function clearLoginAttempts(
 	platform: App.Platform | undefined,
 	clientId: string
 ): Promise<void> {
-	const namespace = platform?.env.WORKSPACE;
-	if (!namespace) return;
-	const stub = namespace.get(namespace.idFromName(`login:${clientId}`));
-	const response = await stub.fetch('https://workspace.internal/login-attempt', {
-		method: 'DELETE'
-	});
-	if (!response.ok && !dev)
-		throw new Error(`Login rate limit reset failed with ${response.status}`);
+	const database = platform?.env.DB;
+	if (!database) return;
+	try {
+		await database
+			.prepare('DELETE FROM login_attempts WHERE client_key = ?')
+			.bind(await sha256(clientId))
+			.run();
+	} catch (error) {
+		if (!dev) throw error;
+	}
 }
 
 export function sessionCookieOptions(secure: boolean) {

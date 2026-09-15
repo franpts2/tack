@@ -1,20 +1,27 @@
-import { getAuthConfig, sessionCookie, verifySessionToken } from '$lib/server/auth';
+import { authIsConfigured, getAuthenticatedUser } from '$lib/server/auth';
 import { redirect, type Handle } from '@sveltejs/kit';
 
 export const handle: Handle = async ({ event, resolve }) => {
 	if (event.url.pathname === '/login') return resolve(event);
 
-	const config = getAuthConfig(event.platform);
-	if (!config) return new Response('Tack authentication is not configured.', { status: 503 });
+	if (!authIsConfigured(event.platform)) {
+		return new Response('Tack authentication is not configured.', { status: 503 });
+	}
 
-	const userId = await verifySessionToken(event.cookies.get(sessionCookie), config);
-	if (!userId) {
+	let user;
+	try {
+		user = await getAuthenticatedUser(event.cookies, event.platform);
+	} catch {
+		return new Response('Tack authentication is temporarily unavailable.', { status: 503 });
+	}
+	if (!user) {
 		if (event.url.pathname.startsWith('/api/')) {
 			return new Response('Unauthorized', { status: 401 });
 		}
 		redirect(303, '/login');
 	}
 
-	event.locals.userId = userId;
+	event.locals.userId = user.id;
+	event.locals.username = user.username;
 	return resolve(event);
 };

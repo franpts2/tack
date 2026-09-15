@@ -169,7 +169,7 @@
 		document.querySelector<HTMLTextAreaElement>(`[data-note-id="${note.id}"] textarea`)?.focus();
 	}
 
-	function addSection() {
+	async function addSection() {
 		const bounds = canvasElement.getBoundingClientRect();
 		const center = pointToWorld(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
 		const section: BoardSection = {
@@ -185,6 +185,12 @@
 		activeBoard.sections.push(section);
 		selectedSectionId = section.id;
 		selectedNoteId = undefined;
+		await tick();
+		const title = document.querySelector<HTMLInputElement>(
+			`[data-section-id="${section.id}"] .section-title`
+		);
+		title?.focus();
+		title?.select();
 	}
 
 	function deleteNote(noteId: string) {
@@ -193,9 +199,29 @@
 		if (selectedNoteId === noteId) selectedNoteId = undefined;
 	}
 
+	function finishSectionTitle(section: BoardSection) {
+		section.title = section.title.trim() || 'Untitled section';
+	}
+
+	function deleteSection(section: BoardSection) {
+		const notes = activeBoard.notes
+			.filter((note) => note.sectionId === section.id)
+			.map((note) => ({ note, position: notePosition(note) }));
+
+		for (const { note, position } of notes) {
+			note.x = position.x;
+			note.y = position.y;
+			note.sectionId = undefined;
+		}
+
+		const index = activeBoard.sections.findIndex((candidate) => candidate.id === section.id);
+		if (index !== -1) activeBoard.sections.splice(index, 1);
+		if (selectedSectionId === section.id) selectedSectionId = undefined;
+	}
+
 	function beginPan(event: PointerEvent) {
 		if (event.button !== 0 && event.button !== 1) return;
-		if ((event.target as Element).closest('button, textarea')) return;
+		if ((event.target as Element).closest('button, input, textarea')) return;
 
 		event.preventDefault();
 		selectedNoteId = undefined;
@@ -661,31 +687,59 @@
 			>
 				{#each activeBoard.sections as section (section.id)}
 					<section
+						data-section-id={section.id}
 						class:selected={section.id === selectedSectionId}
 						class:stack-section={section.layout === 'stack'}
 						class="board-section"
 						style={`transform: translate(${section.x}px, ${section.y}px); width: ${section.width}px; height: ${section.height}px;`}
 					>
 						<header class="section-header">
-							<button
-								class="section-drag"
-								aria-label={`${section.title}, ${stackNotes(section.id).length} ${stackNotes(section.id).length === 1 ? 'note' : 'notes'}. Move section`}
-								onpointerdown={(event) => beginSectionDrag(event, section)}
-							>
-								<span class="section-grip"><i></i><i></i><i></i></span>
-								<strong>{section.title}</strong>
+							<div class="section-identity">
+								<button
+									class="section-drag"
+									aria-label={`Move ${section.title} section`}
+									title="Move section"
+									onpointerdown={(event) => beginSectionDrag(event, section)}
+								>
+									<span class="section-grip"><i></i><i></i><i></i></span>
+								</button>
+								<input
+									class="section-title"
+									bind:value={section.title}
+									aria-label="Section title"
+									spellcheck="false"
+									onfocus={() => {
+										selectedSectionId = section.id;
+										selectedNoteId = undefined;
+									}}
+									onblur={() => finishSectionTitle(section)}
+									onkeydown={(event) => {
+										if (event.key === 'Enter') event.currentTarget.blur();
+									}}
+								/>
 								<small>{stackNotes(section.id).length}</small>
-							</button>
-							<button
-								class="layout-toggle"
-								aria-label={`${section.layout} layout. Switch ${section.title} to ${section.layout === 'stack' ? 'freeform' : 'stack'} layout`}
-								title={`Switch to ${section.layout === 'stack' ? 'freeform' : 'stack'}`}
-								onpointerdown={(event) => event.stopPropagation()}
-								onclick={(event) => toggleSectionLayout(event, section)}
-							>
-								<Icon name={section.layout === 'stack' ? 'stack' : 'freeform'} size={15} />
-								<span>{section.layout}</span>
-							</button>
+							</div>
+							<div class="section-actions">
+								<button
+									class="layout-toggle"
+									aria-label={`${section.layout} layout. Switch ${section.title} to ${section.layout === 'stack' ? 'freeform' : 'stack'} layout`}
+									title={`Switch to ${section.layout === 'stack' ? 'freeform' : 'stack'}`}
+									onpointerdown={(event) => event.stopPropagation()}
+									onclick={(event) => toggleSectionLayout(event, section)}
+								>
+									<Icon name={section.layout === 'stack' ? 'stack' : 'freeform'} size={15} />
+									<span>{section.layout}</span>
+								</button>
+								<button
+									class="delete-section"
+									aria-label={`Delete ${section.title} section`}
+									title="Delete section and keep its notes"
+									onpointerdown={(event) => event.stopPropagation()}
+									onclick={() => deleteSection(section)}
+								>
+									<Icon name="trash" size={14} />
+								</button>
+							</div>
 						</header>
 
 						<button
@@ -1291,14 +1345,34 @@
 		height: 54px;
 		align-items: center;
 		justify-content: space-between;
-		padding: 8px 11px 8px 16px;
+		gap: 8px;
+		padding: 8px 10px 8px 12px;
+	}
+
+	.section-identity,
+	.section-actions {
+		display: flex;
+		align-items: center;
+	}
+
+	.section-identity {
+		min-width: 0;
+		flex: 1;
+		gap: 5px;
+	}
+
+	.section-actions {
+		flex: 0 0 auto;
+		gap: 4px;
 	}
 
 	.section-drag {
-		min-width: 0;
-		gap: 8px;
+		display: grid;
+		width: 28px;
+		height: 30px;
+		flex: 0 0 28px;
+		place-items: center;
 		border-radius: 8px;
-		padding: 6px 4px;
 		cursor: grab;
 	}
 
@@ -1306,16 +1380,26 @@
 		cursor: grabbing;
 	}
 
-	.section-drag strong {
-		overflow: hidden;
+	.section-title {
+		min-width: 40px;
+		width: 100%;
+		border: 0;
+		border-bottom: 1px solid transparent;
+		outline: 0;
+		background: transparent;
+		color: #252722;
 		font-size: 13px;
 		font-weight: 670;
 		letter-spacing: -0.015em;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		transition: border-color 120ms ease;
 	}
 
-	.section-drag small {
+	.section-title:hover,
+	.section-title:focus {
+		border-color: #bfc3ba;
+	}
+
+	.section-identity small {
 		display: grid;
 		min-width: 20px;
 		height: 20px;
@@ -1356,6 +1440,24 @@
 	.layout-toggle:hover {
 		border-color: rgba(83, 90, 77, 0.22);
 		color: #363a33;
+	}
+
+	.delete-section {
+		display: grid;
+		width: 28px;
+		height: 28px;
+		place-items: center;
+		border-radius: 8px;
+		color: #777d72;
+		cursor: pointer;
+		opacity: 0.58;
+	}
+
+	.delete-section:hover,
+	.delete-section:focus-visible {
+		background: rgba(125, 69, 69, 0.08);
+		color: #914d4d;
+		opacity: 1;
 	}
 
 	.resize-handle {

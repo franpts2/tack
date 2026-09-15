@@ -1,0 +1,67 @@
+<script lang="ts">
+	type IconName =
+		| 'add'
+		| 'board'
+		| 'close'
+		| 'fit'
+		| 'freeform'
+		| 'menu'
+		| 'note'
+		| 'stack'
+		| 'trash'
+		| 'zoom-in'
+		| 'zoom-out';
+
+	interface Props {
+		name: IconName;
+		size?: number;
+		strokeWidth?: number;
+	}
+
+	let { name, size = 18, strokeWidth = 1.8 }: Props = $props();
+</script>
+
+<svg
+	width={size}
+	height={size}
+	viewBox="0 0 24 24"
+	fill="none"
+	stroke="currentColor"
+	stroke-width={strokeWidth}
+	stroke-linecap="round"
+	stroke-linejoin="round"
+	aria-hidden="true"
+>
+	{#if name === 'add'}
+		<path d="M12 5v14M5 12h14" />
+	{:else if name === 'board'}
+		<rect x="3.5" y="3.5" width="17" height="17" rx="3" />
+		<path d="M8 8h3v3H8zM14 8h2v6h-2zM8 14h3v2H8z" />
+	{:else if name === 'close'}
+		<path d="m6 6 12 12M18 6 6 18" />
+	{:else if name === 'fit'}
+		<path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5" />
+	{:else if name === 'freeform'}
+		<rect x="4" y="5" width="7" height="6" rx="1.5" />
+		<rect x="13" y="12" width="7" height="7" rx="1.5" />
+	{:else if name === 'menu'}
+		<path d="M4 7h16M4 12h16M4 17h16" />
+	{:else if name === 'note'}
+		<path
+			d="M5 3.5h14a1.5 1.5 0 0 1 1.5 1.5v10L15 20.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5Z"
+		/>
+		<path d="M15 20.5V16a1 1 0 0 1 1-1h4.5" />
+	{:else if name === 'stack'}
+		<rect x="5" y="4" width="14" height="5" rx="1.5" />
+		<rect x="5" y="11" width="14" height="4" rx="1.5" />
+		<rect x="5" y="17" width="14" height="3" rx="1.5" />
+	{:else if name === 'trash'}
+		<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5" />
+	{:else if name === 'zoom-in'}
+		<circle cx="10.5" cy="10.5" r="6.5" />
+		<path d="m16 16 4 4M10.5 7.5v6M7.5 10.5h6" />
+	{:else if name === 'zoom-out'}
+		<circle cx="10.5" cy="10.5" r="6.5" />
+		<path d="m16 16 4 4M7.5 10.5h6" />
+	{/if}
+</svg>

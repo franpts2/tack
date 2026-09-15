@@ -39,7 +39,7 @@ const productDirection: Board = {
 	id: 'product-direction',
 	title: 'Product direction',
 	accent: 'butter',
-	viewport: { x: 64, y: 84, scale: 0.9 },
+	viewport: { x: 64, y: 132, scale: 0.9 },
 	sections: [
 		{
 			id: 'principles',
@@ -57,7 +57,7 @@ const productDirection: Board = {
 			x: 790,
 			y: 32,
 			width: 300,
-			height: 540
+			height: 590
 		}
 	],
 	notes: [
@@ -141,7 +141,7 @@ const launchNotes: Board = {
 			x: 790,
 			y: 90,
 			width: 290,
-			height: 410
+			height: 430
 		}
 	],
 	notes: [

@@ -1,7 +1,9 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { protectedBoardId } from '$lib/board';
+import { isWorkspaceState } from '$lib/board';
+import { protectedBoardId } from '$lib/initial-workspace';
 import { loadWorkspace, saveWorkspace } from '$lib/server/workspace';
+import { workspaceApi } from '$lib/workspace-contract';
 import { PUT } from '../src/routes/api/workspace/+server';
 import { platform, seedUser } from './helpers';
 
@@ -14,7 +16,7 @@ async function putWorkspace(userId: string, body: string, headers: HeadersInit =
 		request: new Request(workspaceUrl, {
 			method: 'PUT',
 			body,
-			headers: { 'x-tack-user': userId, ...headers }
+			headers: { 'content-type': 'application/json', 'x-tack-user': userId, ...headers }
 		})
 	} as Parameters<typeof PUT>[0]);
 }
@@ -40,9 +42,27 @@ describe('D1 workspaces', () => {
 		expect(loaded.revision).toBe(2);
 		expect(loaded.workspace.activeBoardId).toBe(protectedBoardId);
 		expect(loaded.workspace.boards[0]).toMatchObject({ id: protectedBoardId, protected: true });
+		await expect(saveWorkspace(platform, id, loaded.workspace, initial.revision)).resolves.toBe(2);
+		const conflicting = structuredClone(loaded.workspace);
+		conflicting.boards[0].title = 'Conflicting title';
 		await expect(
-			saveWorkspace(platform, id, loaded.workspace, initial.revision)
+			saveWorkspace(platform, id, conflicting, initial.revision)
 		).resolves.toBeUndefined();
+	});
+
+	it('loads and repairs workspace rows accepted by the previous validator', async () => {
+		const { id } = await seedUser();
+		const initial = await loadWorkspace(platform, id);
+		const legacy = structuredClone(initial.workspace);
+		legacy.boards[0].notes[0].sectionId = 'missing-section';
+		legacy.boards[0].notes[1].id = legacy.boards[0].notes[0].id;
+		await env.DB.prepare('UPDATE workspaces SET state_json = ? WHERE user_id = ?')
+			.bind(JSON.stringify(legacy), id)
+			.run();
+
+		const loaded = await loadWorkspace(platform, id);
+		expect(isWorkspaceState(loaded.workspace)).toBe(true);
+		expect(loaded.workspace.boards[0].notes[0].sectionId).toBeUndefined();
 	});
 
 	it('rejects account changes, invalid payloads, and oversized payloads', async () => {
@@ -75,8 +95,25 @@ describe('D1 workspaces', () => {
 		expect(saved.status).toBe(200);
 		await expect(saved.json()).resolves.toEqual({ revision: 2 });
 
-		const stale = await putWorkspace(id, body);
+		const duplicate = await putWorkspace(id, body);
+		expect(duplicate.status).toBe(200);
+		await expect(duplicate.json()).resolves.toEqual({ revision: 2 });
+
+		const conflictingWorkspace = structuredClone(initial.workspace);
+		conflictingWorkspace.boards[0].title = 'Conflicting title';
+		const stale = await putWorkspace(
+			id,
+			JSON.stringify({ workspace: conflictingWorkspace, revision: initial.revision })
+		);
 		expect(stale.status).toBe(409);
-		await expect(stale.text()).resolves.toBe('Workspace changed');
+		await expect(stale.json()).resolves.toEqual({ error: workspaceApi.error.workspaceChanged });
+
+		const advanced = await putWorkspace(
+			id,
+			JSON.stringify({ workspace: initial.workspace, revision: 2 })
+		);
+		await expect(advanced.json()).resolves.toEqual({ revision: 3 });
+		const oldReplay = await putWorkspace(id, body);
+		expect(oldReplay.status).toBe(409);
 	});
 });

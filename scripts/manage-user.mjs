@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'jsonc-parser';
+import { authPolicy } from '../src/lib/server/auth-policy.js';
 
 const configPath = fileURLToPath(new URL('../wrangler.jsonc', import.meta.url));
 const wranglerPath = fileURLToPath(
@@ -28,8 +29,6 @@ if (!accountId || !databaseConfig?.database_name || !databaseConfig.database_id)
 }
 const databaseName = databaseConfig.database_name;
 const databaseId = databaseConfig.database_id;
-const passwordIterations = 100_000;
-const usernamePattern = /^[a-z0-9][a-z0-9_-]{2,31}$/;
 
 function usage() {
 	console.error(`Usage:
@@ -192,15 +191,25 @@ async function confirmRemote(command, username, target) {
 }
 
 function validatePassword(password) {
-	if (password.length < 16) throw new Error('Password must contain at least 16 characters');
-	if (password.length > 256) throw new Error('Password cannot exceed 256 characters');
+	if (password.length < authPolicy.password.minLength) {
+		throw new Error(`Password must contain at least ${authPolicy.password.minLength} characters`);
+	}
+	if (password.length > authPolicy.password.maxLength) {
+		throw new Error(`Password cannot exceed ${authPolicy.password.maxLength} characters`);
+	}
 }
 
 function hashPassword(password) {
-	const salt = randomBytes(16);
+	const salt = randomBytes(authPolicy.password.pbkdf2.saltLengthBytes);
 	return {
 		salt: salt.toString('base64url'),
-		hash: pbkdf2Sync(password, salt, passwordIterations, 32, 'sha256').toString('base64url')
+		hash: pbkdf2Sync(
+			password,
+			salt,
+			authPolicy.password.pbkdf2.iterations,
+			authPolicy.password.pbkdf2.derivedKeyLengthBytes,
+			'sha256'
+		).toString('base64url')
 	};
 }
 
@@ -215,7 +224,7 @@ async function createUser(username, target) {
 			id, username, password_salt, password_hash, password_iterations, session_version, created_at
 		) VALUES (
 			${sqlString(id)}, ${sqlString(username)}, ${sqlString(salt)}, ${sqlString(hash)},
-			${passwordIterations}, 1, ${Date.now()}
+			${authPolicy.password.pbkdf2.iterations}, 1, ${Date.now()}
 		);`,
 		target
 	);
@@ -233,7 +242,7 @@ async function resetPassword(username, target) {
 		`UPDATE users SET
 			password_salt = ${sqlString(salt)},
 			password_hash = ${sqlString(hash)},
-			password_iterations = ${passwordIterations},
+			password_iterations = ${authPolicy.password.pbkdf2.iterations},
 			session_version = session_version + 1
 		WHERE id = ${sqlString(user.id)} AND session_version = ${user.session_version};
 		DELETE FROM sessions
@@ -275,7 +284,7 @@ try {
 	if (
 		!['create', 'password', 'revoke'].includes(command) ||
 		!username ||
-		!usernamePattern.test(username) ||
+		!authPolicy.username.pattern.test(username) ||
 		!['--local', '--remote'].includes(target) ||
 		extraArguments.length > 0
 	) {

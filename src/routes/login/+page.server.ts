@@ -1,3 +1,4 @@
+import { dev } from '$app/environment';
 import {
 	authenticateAccount,
 	authIsConfigured,
@@ -8,36 +9,59 @@ import {
 	sessionCookie,
 	sessionCookieOptions
 } from '$lib/server/auth';
+import { authPolicy } from '$lib/server/auth-policy.js';
+import { readRequestText, RequestBodyTooLargeError } from '$lib/server/request-body';
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ cookies, platform }) => {
+	let user;
 	try {
-		if (await getAuthenticatedUser(cookies, platform)) redirect(303, '/');
+		user = await getAuthenticatedUser(cookies, platform);
 	} catch (cause) {
 		console.error('Failed to read an authenticated session', cause);
 		error(503, 'Authentication is temporarily unavailable');
 	}
+	if (user) redirect(303, '/');
 };
 
 export const actions: Actions = {
 	default: async ({ cookies, getClientAddress, platform, request, url }) => {
 		if (!authIsConfigured(platform)) return fail(503, { unavailable: true });
 
-		const form = await request.formData();
-		const usernameInput = form.get('username');
+		if (!request.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded')) {
+			return fail(400, { incorrect: true, username: '' });
+		}
+		let formBody: string;
+		try {
+			formBody = await readRequestText(request, authPolicy.loginRequest.maxBytes);
+		} catch (error) {
+			return error instanceof RequestBodyTooLargeError
+				? fail(413, { tooLarge: true, username: '' })
+				: fail(400, { incorrect: true, username: '' });
+		}
+		const form = new URLSearchParams(formBody);
+		const submittedUsername = form.get('username') ?? '';
 		const password = form.get('password');
-		const submittedUsername = typeof usernameInput === 'string' ? usernameInput : '';
-		if (typeof password !== 'string' || submittedUsername.length > 64 || password.length > 256) {
-			return fail(400, { incorrect: true, username: submittedUsername.slice(0, 64) });
+		if (
+			password === null ||
+			submittedUsername.length > authPolicy.username.maxSubmittedLength ||
+			password.length > authPolicy.password.maxLength
+		) {
+			return fail(400, {
+				incorrect: true,
+				username: submittedUsername.slice(0, authPolicy.username.maxSubmittedLength)
+			});
 		}
 
-		let clientId = request.headers.get('cf-connecting-ip');
+		let clientId: string | undefined;
 		try {
-			clientId ??= getClientAddress();
+			clientId = getClientAddress();
 		} catch {
-			clientId = 'development';
+			clientId = request.headers.get('cf-connecting-ip') ?? undefined;
 		}
+		if (!clientId && dev) clientId = 'development';
+		if (!clientId) return fail(503, { unavailable: true, username: submittedUsername });
 		try {
 			if (!(await consumeLoginAttempt(platform, clientId, submittedUsername))) {
 				return fail(429, { rateLimited: true, username: submittedUsername });

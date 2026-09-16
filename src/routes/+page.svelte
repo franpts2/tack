@@ -1,25 +1,26 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
-	import { onMount, tick } from 'svelte';
-	import Icon from '$lib/components/Icon.svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import {
-		type Board,
-		type BoardSection,
-		type Note,
-		type NoteColor,
-		type WorkspaceState
-	} from '$lib/board';
+		boardGeometry,
+		clamp,
+		createDefaultViewport,
+		deleteSection as deleteBoardSection,
+		ensureStackHeight,
+		fitViewport,
+		projectBoard,
+		reorderStackNote,
+		requiredStackHeight,
+		toggleSectionLayout as toggleBoardSectionLayout,
+		type Point
+	} from '$lib/board-layout';
+	import BoardsSidebar from '$lib/components/BoardsSidebar.svelte';
+	import Icon from '$lib/components/Icon.svelte';
+	import { NOTE_COLORS, type Board, type BoardSection, type Note } from '$lib/board';
+	import { saveWorkspaceRequest } from '$lib/client/workspace-api';
+	import { WorkspaceSync, type WorkspaceSyncState } from '$lib/client/workspace-sync';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
-
-	const NOTE_WIDTH = 216;
-	const NOTE_HEIGHT = 150;
-	const STACK_GAP = 12;
-	const SECTION_HEADER_HEIGHT = 64;
-	const MIN_SCALE = 0.35;
-	const MAX_SCALE = 2;
-	const noteColors: NoteColor[] = ['butter', 'blush', 'mint', 'lilac', 'sky'];
 
 	type Interaction =
 		| {
@@ -59,9 +60,8 @@
 				startWidth: number;
 				startHeight: number;
 		  };
-	type SyncState = 'saved' | 'pending' | 'saving' | 'error' | 'conflict';
 
-	const syncCopy: Record<SyncState, { label: string; title: string }> = {
+	const syncCopy: Record<WorkspaceSyncState, { label: string; title: string }> = {
 		saved: { label: 'Saved', title: 'All changes are saved' },
 		pending: { label: 'Unsaved', title: 'Changes are waiting to save' },
 		saving: { label: 'Saving', title: 'Saving changes' },
@@ -82,42 +82,51 @@
 	let sidebarOpen = $state(false);
 	let sidebarCollapsed = $state(false);
 	let cameraMoving = $state(false);
-	let syncState = $state<SyncState>('saved');
+	let syncState = $state<WorkspaceSyncState>('saved');
 	let syncMessage = $state('');
-	let autosaveReady = false;
-	let saveTimer: ReturnType<typeof setTimeout> | undefined;
 	let cameraTimer: ReturnType<typeof setTimeout> | undefined;
-	let saveChain = Promise.resolve();
-	let latestWorkspace: WorkspaceState | undefined;
-	let workspaceVersion = 0;
-	let syncBlocked = false;
 	let allowPageExit = false;
 	let accountChannel: BroadcastChannel | undefined;
-	// svelte-ignore state_referenced_locally
-	let workspaceRevision = data.workspaceRevision;
 
 	let activeBoard = $derived(boards.find((board) => board.id === activeBoardId) ?? boards[0]);
+	let boardProjection = $derived(projectBoard(activeBoard));
 	let zoomLabel = $derived(`${Math.round(activeBoard.viewport.scale * 100)}%`);
+
+	const workspaceSync = new WorkspaceSync({
+		initialRevision: untrack(() => data.workspaceRevision),
+		getWorkspace: () => ({
+			version: 1,
+			activeBoardId,
+			boards: $state.snapshot(boards)
+		}),
+		save: (workspace, revision) => saveWorkspaceRequest(data.userId, workspace, revision),
+		onStatusChange: (status) => {
+			syncState = status.state;
+			syncMessage = status.message;
+		},
+		onRevisionChange: (workspaceRevision) => {
+			accountChannel?.postMessage({ userId: data.userId, workspaceRevision });
+		}
+	});
 
 	onMount(() => {
 		const channel = new BroadcastChannel('tack-account');
 		accountChannel = channel;
 		channel.onmessage = (event) => {
 			if (event.data?.userId !== data.userId) {
-				reloadWorkspace();
+				if (syncState === 'saved') reloadWorkspace();
+				else workspaceSync.notifyAccountChanged();
 				return;
 			}
-			if (
-				Number.isInteger(event.data?.workspaceRevision) &&
-				event.data.workspaceRevision > workspaceRevision
-			) {
-				showSyncConflict('A newer version was saved in another tab.');
-			}
+			workspaceSync.notifyRemoteRevision(event.data?.workspaceRevision);
 		};
 		channel.postMessage({ userId: data.userId });
 
 		const handleOnline = () => {
 			if (syncState === 'error') retryWorkspaceSave();
+		};
+		const handleVisibilityChange = () => {
+			if (document.visibilityState === 'hidden') workspaceSync.flush();
 		};
 		const handleBeforeUnload = (event: BeforeUnloadEvent) => {
 			if (allowPageExit || syncState === 'saved') return;
@@ -125,118 +134,44 @@
 		};
 		window.addEventListener('online', handleOnline);
 		window.addEventListener('beforeunload', handleBeforeUnload);
+		document.addEventListener('visibilitychange', handleVisibilityChange);
 		return () => {
 			channel.close();
+			accountChannel = undefined;
+			workspaceSync.dispose();
+			clearTimeout(cameraTimer);
 			window.removeEventListener('online', handleOnline);
 			window.removeEventListener('beforeunload', handleBeforeUnload);
+			document.removeEventListener('visibilitychange', handleVisibilityChange);
 		};
 	});
-
-	function showSyncConflict(message: string) {
-		syncBlocked = true;
-		clearTimeout(saveTimer);
-		syncState = 'conflict';
-		syncMessage = message;
-	}
 
 	function reloadWorkspace() {
 		allowPageExit = true;
 		location.reload();
 	}
 
-	async function saveWorkspaceSnapshot(workspace: WorkspaceState, version: number) {
-		if (syncBlocked) return;
-		syncState = 'saving';
-
-		try {
-			const response = await fetch('/api/workspace', {
-				method: 'PUT',
-				headers: {
-					'content-type': 'application/json',
-					'x-tack-user': data.userId
-				},
-				body: JSON.stringify({ workspace, revision: workspaceRevision })
-			});
-			if (response.status === 409) {
-				const reason = await response.text();
-				showSyncConflict(
-					reason === 'Account changed'
-						? 'Your signed-in account changed in another tab.'
-						: 'A newer version was saved in another tab.'
-				);
-				return;
-			}
-			if (!response.ok) throw new Error(`Workspace save failed with ${response.status}`);
-			const result: unknown = await response.json();
-			if (
-				!result ||
-				typeof result !== 'object' ||
-				!Number.isInteger((result as { revision?: unknown }).revision)
-			) {
-				throw new Error('Workspace save returned an invalid revision');
-			}
-			workspaceRevision = (result as { revision: number }).revision;
-			accountChannel?.postMessage({ userId: data.userId, workspaceRevision });
-			syncMessage = '';
-			syncState = version === workspaceVersion ? 'saved' : 'pending';
-		} catch (error) {
-			console.error(error);
-			if (!syncBlocked) {
-				syncState = 'error';
-				syncMessage = 'Your changes are still here. Check your connection and try again.';
-			}
-		}
-	}
-
-	function queueWorkspaceSave(workspace: WorkspaceState, version: number) {
-		saveChain = saveChain.then(() => saveWorkspaceSnapshot(workspace, version));
-	}
-
 	function retryWorkspaceSave() {
-		if (!latestWorkspace || syncBlocked || syncState === 'saving') return;
-		syncState = 'pending';
-		syncMessage = '';
-		queueWorkspaceSave(latestWorkspace, workspaceVersion);
+		if (syncState !== 'saving') workspaceSync.retry();
 	}
 
-	$effect(() => {
-		const workspace: WorkspaceState = {
-			version: 1,
-			activeBoardId,
-			boards: $state.snapshot(boards)
-		};
-		latestWorkspace = workspace;
-
-		if (!autosaveReady) {
-			autosaveReady = true;
-			return;
-		}
-		workspaceVersion += 1;
-		if (syncBlocked) return;
-		syncState = 'pending';
-		syncMessage = '';
-
-		clearTimeout(saveTimer);
-		const version = workspaceVersion;
-		saveTimer = setTimeout(() => queueWorkspaceSave(workspace, version), 450);
-		return () => clearTimeout(saveTimer);
-	});
-
-	function clamp(value: number, min: number, max: number) {
-		return Math.min(Math.max(value, min), max);
+	function markWorkspaceDirty() {
+		workspaceSync.markDirty();
 	}
 
-	function snapViewport() {
+	function snapViewport(board: Board = activeBoard) {
 		const density = window.devicePixelRatio || 1;
-		activeBoard.viewport.x = Math.round(activeBoard.viewport.x * density) / density;
-		activeBoard.viewport.y = Math.round(activeBoard.viewport.y * density) / density;
+		board.viewport.x = Math.round(board.viewport.x * density) / density;
+		board.viewport.y = Math.round(board.viewport.y * density) / density;
 	}
 
 	function markCameraMoving() {
+		const board = activeBoard;
 		cameraMoving = true;
 		clearTimeout(cameraTimer);
 		cameraTimer = setTimeout(() => {
-			snapViewport();
+			snapViewport(board);
+			markWorkspaceDirty();
 			cameraMoving = false;
 		}, 120);
 	}
@@ -254,30 +189,29 @@
 	}
 
 	function stackNotes(sectionId: string) {
-		return activeBoard.notes.filter((note) => note.sectionId === sectionId);
+		return boardProjection.notesBySection.get(sectionId) ?? [];
 	}
 
 	function notePosition(note: Note) {
-		const section = sectionForNote(note);
-
-		if (section?.layout === 'stack') {
-			const index = stackNotes(section.id).findIndex((candidate) => candidate.id === note.id);
-			return {
-				x: section.x + 14,
-				y: section.y + SECTION_HEADER_HEIGHT + index * (NOTE_HEIGHT + STACK_GAP),
-				width: section.width - 28
-			};
-		}
-
-		return { x: note.x, y: note.y, width: NOTE_WIDTH };
+		return (
+			boardProjection.notePositions.get(note.id) ?? {
+				x: note.x,
+				y: note.y,
+				width: boardGeometry.note.width
+			}
+		);
 	}
 
 	function selectBoard(boardId: string) {
+		const changed = boardId !== activeBoardId;
+		clearTimeout(cameraTimer);
+		cameraMoving = false;
 		activeBoardId = boardId;
 		selectedNoteId = undefined;
 		selectedSectionId = undefined;
 		interaction = undefined;
 		sidebarOpen = false;
+		if (changed) markWorkspaceDirty();
 	}
 
 	function openSidebar() {
@@ -290,8 +224,8 @@
 		const board: Board = {
 			id: crypto.randomUUID(),
 			title: `Untitled board ${boardNumber}`,
-			accent: noteColors[boards.length % noteColors.length],
-			viewport: { x: 160, y: 120, scale: 1 },
+			accent: NOTE_COLORS[boards.length % NOTE_COLORS.length],
+			viewport: createDefaultViewport(),
 			sections: [],
 			notes: []
 		};
@@ -308,7 +242,11 @@
 	}
 
 	function finishBoardTitle() {
-		activeBoard.title = activeBoard.title.trim() || 'Untitled board';
+		const title = activeBoard.title.trim() || 'Untitled board';
+		if (title !== activeBoard.title) {
+			activeBoard.title = title;
+			markWorkspaceDirty();
+		}
 	}
 
 	function deleteBoard(board: Board) {
@@ -318,6 +256,7 @@
 		const index = boards.findIndex((candidate) => candidate.id === board.id);
 		boards.splice(index, 1);
 		if (board.id === activeBoardId) selectBoard(boards[Math.min(index, boards.length - 1)].id);
+		else markWorkspaceDirty();
 	}
 
 	async function addNote() {
@@ -329,13 +268,15 @@
 		const note: Note = {
 			id: crypto.randomUUID(),
 			text: '',
-			color: noteColors[activeBoard.notes.length % noteColors.length],
-			x: selectedSection ? selectedSection.x + 24 : center.x - NOTE_WIDTH / 2,
-			y: selectedSection ? selectedSection.y + 90 : center.y - NOTE_HEIGHT / 2,
+			color: NOTE_COLORS[activeBoard.notes.length % NOTE_COLORS.length],
+			x: selectedSection ? selectedSection.x + 24 : center.x - boardGeometry.note.width / 2,
+			y: selectedSection ? selectedSection.y + 90 : center.y - boardGeometry.note.height / 2,
 			sectionId: selectedSection?.id
 		};
 
 		activeBoard.notes.push(note);
+		if (selectedSection) ensureStackHeight(selectedSection, projectBoard(activeBoard));
+		markWorkspaceDirty();
 		selectedNoteId = note.id;
 		selectedSectionId = undefined;
 		await tick();
@@ -356,6 +297,7 @@
 		};
 
 		activeBoard.sections.push(section);
+		markWorkspaceDirty();
 		selectedSectionId = section.id;
 		selectedNoteId = undefined;
 		await tick();
@@ -368,27 +310,24 @@
 
 	function deleteNote(noteId: string) {
 		const index = activeBoard.notes.findIndex((note) => note.id === noteId);
-		if (index !== -1) activeBoard.notes.splice(index, 1);
+		if (index !== -1) {
+			activeBoard.notes.splice(index, 1);
+			markWorkspaceDirty();
+		}
 		if (selectedNoteId === noteId) selectedNoteId = undefined;
 	}
 
 	function finishSectionTitle(section: BoardSection) {
-		section.title = section.title.trim() || 'Untitled section';
+		const title = section.title.trim() || 'Untitled section';
+		if (title !== section.title) {
+			section.title = title;
+			markWorkspaceDirty();
+		}
 	}
 
 	function deleteSection(section: BoardSection) {
-		const notes = activeBoard.notes
-			.filter((note) => note.sectionId === section.id)
-			.map((note) => ({ note, position: notePosition(note) }));
-
-		for (const { note, position } of notes) {
-			note.x = position.x;
-			note.y = position.y;
-			note.sectionId = undefined;
-		}
-
-		const index = activeBoard.sections.findIndex((candidate) => candidate.id === section.id);
-		if (index !== -1) activeBoard.sections.splice(index, 1);
+		deleteBoardSection(activeBoard, section);
+		markWorkspaceDirty();
 		if (selectedSectionId === section.id) selectedSectionId = undefined;
 	}
 
@@ -472,30 +411,6 @@
 		selectedNoteId = undefined;
 	}
 
-	function reorderStackNote(note: Note, section: BoardSection, worldY: number) {
-		const notes = stackNotes(section.id);
-		const currentIndex = notes.findIndex((candidate) => candidate.id === note.id);
-		const targetIndex = clamp(
-			Math.floor(
-				(worldY - section.y - SECTION_HEADER_HEIGHT + NOTE_HEIGHT / 2) / (NOTE_HEIGHT + STACK_GAP)
-			),
-			0,
-			notes.length - 1
-		);
-
-		if (currentIndex === targetIndex) return;
-
-		const targetId = notes[targetIndex].id;
-		const globalIndex = activeBoard.notes.findIndex((candidate) => candidate.id === note.id);
-		const [movedNote] = activeBoard.notes.splice(globalIndex, 1);
-		const targetGlobalIndex = activeBoard.notes.findIndex((candidate) => candidate.id === targetId);
-		activeBoard.notes.splice(
-			currentIndex < targetIndex ? targetGlobalIndex + 1 : targetGlobalIndex,
-			0,
-			movedNote
-		);
-	}
-
 	function moveNote(interactionState: Extract<Interaction, { kind: 'note' }>, point: Point) {
 		const note = activeBoard.notes.find((candidate) => candidate.id === interactionState.noteId);
 		if (!note) return;
@@ -513,12 +428,12 @@
 				point.y > section.y + section.height + 32;
 
 			if (!outsideSection) {
-				reorderStackNote(note, section, point.y);
+				reorderStackNote(activeBoard, note, section, point.y);
 				return;
 			}
 
 			note.sectionId = undefined;
-			note.x = point.x - NOTE_WIDTH / 2;
+			note.x = point.x - boardGeometry.note.width / 2;
 			note.y = point.y - 24;
 			interactionState.stackSectionId = undefined;
 			interactionState.startWorldX = point.x;
@@ -532,11 +447,6 @@
 		note.y = interactionState.startNoteY + (point.y - interactionState.startWorldY);
 	}
 
-	interface Point {
-		x: number;
-		y: number;
-	}
-
 	function handlePointerMove(event: PointerEvent) {
 		if (!interaction || event.pointerId !== interaction.pointerId) return;
 
@@ -546,6 +456,7 @@
 				interaction.startViewportX + event.clientX - interaction.startClientX;
 			activeBoard.viewport.y =
 				interaction.startViewportY + event.clientY - interaction.startClientY;
+			markWorkspaceDirty();
 			return;
 		}
 
@@ -553,6 +464,7 @@
 
 		if (interaction.kind === 'note') {
 			moveNote(interaction, point);
+			markWorkspaceDirty();
 			return;
 		}
 
@@ -574,11 +486,20 @@
 					note.y = initialNote.y + deltaY;
 				}
 			}
+			markWorkspaceDirty();
 			return;
 		}
 
-		section.width = Math.max(260, interaction.startWidth + point.x - interaction.startWorldX);
-		section.height = Math.max(220, interaction.startHeight + point.y - interaction.startWorldY);
+		section.width = Math.max(
+			boardGeometry.section.minWidth,
+			interaction.startWidth + point.x - interaction.startWorldX
+		);
+		section.height = Math.max(
+			boardGeometry.section.minHeight,
+			section.layout === 'stack' ? requiredStackHeight(stackNotes(section.id).length) : 0,
+			interaction.startHeight + point.y - interaction.startWorldY
+		);
+		markWorkspaceDirty();
 	}
 
 	function finishInteraction(event: PointerEvent) {
@@ -591,7 +512,7 @@
 			if (note) {
 				const position = notePosition(note);
 				const centerX = position.x + position.width / 2;
-				const centerY = position.y + NOTE_HEIGHT / 2;
+				const centerY = position.y + boardGeometry.note.height / 2;
 				const containingSection = [...activeBoard.sections]
 					.reverse()
 					.find(
@@ -601,7 +522,10 @@
 							centerY > section.y &&
 							centerY < section.y + section.height
 					);
+				const sectionChanged = note.sectionId !== containingSection?.id;
 				note.sectionId = containingSection?.id;
+				if (containingSection) ensureStackHeight(containingSection, projectBoard(activeBoard));
+				if (sectionChanged) markWorkspaceDirty();
 			}
 		}
 
@@ -609,6 +533,7 @@
 		if (finishedPan) {
 			clearTimeout(cameraTimer);
 			snapViewport();
+			markWorkspaceDirty();
 			cameraMoving = false;
 		}
 	}
@@ -636,17 +561,19 @@
 			const worldY = (pointerY - viewport.y) / viewport.scale;
 			const nextScale = clamp(
 				viewport.scale * Math.exp(-event.deltaY * 0.008),
-				MIN_SCALE,
-				MAX_SCALE
+				boardGeometry.viewport.minScale,
+				boardGeometry.viewport.maxScale
 			);
 			viewport.x = pointerX - worldX * nextScale;
 			viewport.y = pointerY - worldY * nextScale;
 			viewport.scale = nextScale;
+			markWorkspaceDirty();
 			return;
 		}
 
 		viewport.x -= event.deltaX;
 		viewport.y -= event.deltaY;
+		markWorkspaceDirty();
 	}
 
 	function setZoom(nextScale: number) {
@@ -656,82 +583,50 @@
 		const centerY = bounds.height / 2;
 		const worldX = (centerX - viewport.x) / viewport.scale;
 		const worldY = (centerY - viewport.y) / viewport.scale;
-		viewport.scale = clamp(nextScale, MIN_SCALE, MAX_SCALE);
+		viewport.scale = clamp(
+			nextScale,
+			boardGeometry.viewport.minScale,
+			boardGeometry.viewport.maxScale
+		);
 		viewport.x = centerX - worldX * viewport.scale;
 		viewport.y = centerY - worldY * viewport.scale;
 		snapViewport();
+		markWorkspaceDirty();
 	}
 
 	function fitBoard() {
-		const items = [
-			...activeBoard.sections.map((section) => ({
-				x: section.x,
-				y: section.y,
-				width: section.width,
-				height: section.height
-			})),
-			...activeBoard.notes.map((note) => ({ ...notePosition(note), height: NOTE_HEIGHT }))
-		];
-		if (items.length === 0) {
-			activeBoard.viewport = { x: 160, y: 120, scale: 1 };
-			return;
-		}
-
-		const minX = Math.min(...items.map((item) => item.x));
-		const minY = Math.min(...items.map((item) => item.y));
-		const maxX = Math.max(...items.map((item) => item.x + item.width));
-		const maxY = Math.max(...items.map((item) => item.y + item.height));
 		const bounds = canvasElement.getBoundingClientRect();
-		const padding = bounds.width < 720 ? 56 : 120;
-		const scale = clamp(
-			Math.min(
-				(bounds.width - padding * 2) / (maxX - minX),
-				(bounds.height - padding * 2) / (maxY - minY)
-			),
-			MIN_SCALE,
-			1.1
-		);
-
-		activeBoard.viewport.scale = scale;
-		activeBoard.viewport.x = bounds.width / 2 - ((minX + maxX) / 2) * scale;
-		activeBoard.viewport.y = bounds.height / 2 - ((minY + maxY) / 2) * scale;
+		activeBoard.viewport = fitViewport(activeBoard, bounds);
 		snapViewport();
+		markWorkspaceDirty();
 	}
 
 	function toggleSectionLayout(event: MouseEvent, section: BoardSection) {
 		event.stopPropagation();
-
-		if (section.layout === 'stack') {
-			stackNotes(section.id).forEach((note, index) => {
-				note.x = section.x + 18;
-				note.y = section.y + SECTION_HEADER_HEIGHT + index * (NOTE_HEIGHT + STACK_GAP);
-			});
-			section.layout = 'freeform';
-			return;
-		}
-
-		section.layout = 'stack';
-		const contentHeight =
-			SECTION_HEADER_HEIGHT + stackNotes(section.id).length * (NOTE_HEIGHT + STACK_GAP) + 28;
-		section.height = Math.max(section.height, contentHeight);
+		toggleBoardSectionLayout(activeBoard, section);
+		markWorkspaceDirty();
 	}
 
 	function handleKeydown(event: KeyboardEvent) {
 		const target = event.target;
 		const isEditing = target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement;
 		if (isEditing) return;
+		const hasModifier = event.altKey || event.ctrlKey || event.metaKey;
 
-		if ((event.key === 'Backspace' || event.key === 'Delete') && selectedNoteId) {
+		if (!hasModifier && (event.key === 'Backspace' || event.key === 'Delete') && selectedNoteId) {
 			event.preventDefault();
 			deleteNote(selectedNoteId);
 		} else if (event.key === 'Escape') {
 			selectedNoteId = undefined;
 			selectedSectionId = undefined;
-		} else if (event.key === '0') {
+		} else if (!hasModifier && event.key === '0') {
+			event.preventDefault();
 			fitBoard();
-		} else if (event.key === '=' || event.key === '+') {
+		} else if (!hasModifier && (event.key === '=' || event.key === '+')) {
+			event.preventDefault();
 			setZoom(activeBoard.viewport.scale + 0.1);
-		} else if (event.key === '-') {
+		} else if (!hasModifier && event.key === '-') {
+			event.preventDefault();
 			setZoom(activeBoard.viewport.scale - 0.1);
 		}
 	}
@@ -752,101 +647,30 @@
 	onkeydown={handleKeydown}
 />
 
-<div class:sidebar-open={sidebarOpen} class:sidebar-collapsed={sidebarCollapsed} class="app-shell">
-	<button class="sidebar-scrim" aria-label="Close boards" onclick={() => (sidebarOpen = false)}
-	></button>
-
-	<aside class="sidebar" aria-label="Boards sidebar">
-		<div class="brand-row">
-			<a class="brand" href={resolve('/')} aria-label="Tack home">
-				<span class="brand-mark"><span></span></span>
-				<span>Tack</span>
-			</a>
-			<button
-				class="desktop-collapse"
-				aria-label="Collapse boards sidebar"
-				title="Collapse sidebar"
-				onclick={() => (sidebarCollapsed = true)}
-			>
-				<Icon name="panel-left" size={16} />
-			</button>
-			<button class="mobile-close" aria-label="Close boards" onclick={() => (sidebarOpen = false)}>
-				<Icon name="close" size={17} />
-			</button>
-		</div>
-
-		<div class="workspace-card">
-			<div class="avatar">{data.username.slice(0, 2).toUpperCase()}</div>
-			<div>
-				<strong>My workspace</strong>
-				<span>@{data.username}</span>
-			</div>
-		</div>
-
-		<div class="board-heading">
-			<span>Boards</span>
-			<button aria-label="Create board" title="Create board" onclick={addBoard}>
-				<Icon name="add" size={16} />
-			</button>
-		</div>
-
-		<nav class="board-list" aria-label="Your boards">
-			{#each boards as board (board.id)}
-				<div class:active={board.id === activeBoardId} class="board-list-item">
-					<button
-						class="board-select"
-						aria-current={board.id === activeBoardId ? 'page' : undefined}
-						onclick={() => selectBoard(board.id)}
-					>
-						<span class="board-swatch {board.accent}">
-							<Icon name="board" size={16} strokeWidth={1.7} />
-						</span>
-						<span class="board-copy">
-							<strong>{board.title}</strong>
-							<small>{board.notes.length} {board.notes.length === 1 ? 'note' : 'notes'}</small>
-						</span>
-					</button>
-					<div class="board-actions">
-						<button
-							aria-label={`Edit ${board.title}`}
-							title="Edit board"
-							onclick={() => editBoard(board.id)}
-						>
-							<Icon name="edit" size={14} />
-						</button>
-						<button
-							aria-label={`Delete ${board.title}`}
-							title={board.protected
-								? 'This recovered board is protected'
-								: boards.length === 1
-									? 'At least one board is required'
-									: 'Delete board'}
-							disabled={board.protected || boards.length === 1}
-							onclick={() => deleteBoard(board)}
-						>
-							<Icon name="trash" size={14} />
-						</button>
-					</div>
-				</div>
-			{/each}
-		</nav>
-
-		<div class="sidebar-foot">
-			<div class="privacy-dot"></div>
-			<div class="privacy-copy">
-				<strong>{data.username}</strong>
-				<span>This workspace is private</span>
-			</div>
-			<form method="POST" action="/logout">
-				<button type="submit">Log out</button>
-			</form>
-		</div>
-	</aside>
+<div class="app-shell">
+	<BoardsSidebar
+		{boards}
+		{activeBoardId}
+		username={data.username}
+		open={sidebarOpen}
+		collapsed={sidebarCollapsed}
+		onClose={() => (sidebarOpen = false)}
+		onCollapse={() => (sidebarCollapsed = true)}
+		onCreate={addBoard}
+		onSelect={selectBoard}
+		onEdit={editBoard}
+		onDelete={deleteBoard}
+	/>
 
 	<section class="workspace">
 		<header class="topbar">
 			<div class="title-group">
-				<button class="menu-button" aria-label="Open boards" onclick={openSidebar}>
+				<button
+					class:visible={sidebarCollapsed}
+					class="menu-button"
+					aria-label="Open boards"
+					onclick={openSidebar}
+				>
 					<Icon name="menu" />
 				</button>
 				<div>
@@ -857,6 +681,7 @@
 							bind:value={activeBoard.title}
 							aria-label="Board title"
 							spellcheck="false"
+							oninput={markWorkspaceDirty}
 							onblur={finishBoardTitle}
 							onkeydown={(event) => {
 								if (event.key === 'Enter') event.currentTarget.blur();
@@ -898,7 +723,7 @@
 			class:dragging={interaction?.kind === 'note' || interaction?.kind === 'section'}
 			class:camera-moving={cameraMoving}
 			class="canvas"
-			style={`--grid-size: ${24 * activeBoard.viewport.scale}px; --grid-x: ${activeBoard.viewport.x}px; --grid-y: ${activeBoard.viewport.y}px;`}
+			style={`--grid-size: ${24 * activeBoard.viewport.scale}px; --grid-x: ${activeBoard.viewport.x}px; --grid-y: ${activeBoard.viewport.y}px; --note-height: ${boardGeometry.note.height}px;`}
 			aria-label={`${activeBoard.title} canvas`}
 			onpointerdown={beginPan}
 			onwheel={handleWheel}
@@ -930,6 +755,7 @@
 									bind:value={section.title}
 									aria-label="Section title"
 									spellcheck="false"
+									oninput={markWorkspaceDirty}
 									onfocus={() => {
 										selectedSectionId = section.id;
 										selectedNoteId = undefined;
@@ -1005,6 +831,7 @@
 							bind:value={note.text}
 							aria-label="Note text"
 							placeholder="Type a thought…"
+							oninput={markWorkspaceDirty}
 							onfocus={() => {
 								selectedNoteId = note.id;
 								selectedSectionId = undefined;
@@ -1112,30 +939,6 @@
 		background: #f8f9f6;
 	}
 
-	.sidebar {
-		position: relative;
-		z-index: 30;
-		display: flex;
-		width: 236px;
-		flex: 0 0 236px;
-		flex-direction: column;
-		border-right: 1px solid var(--line);
-		background: #fbfcfa;
-		padding: 20px 14px 14px;
-		overflow: hidden;
-		transition:
-			width 180ms ease,
-			flex-basis 180ms ease,
-			padding 180ms ease,
-			border-color 180ms ease;
-	}
-
-	.brand-row,
-	.brand,
-	.workspace-card,
-	.board-heading,
-	.board-select,
-	.sidebar-foot,
 	.title-group,
 	.topbar-actions,
 	.session-status,
@@ -1151,48 +954,8 @@
 		align-items: center;
 	}
 
-	.brand-row {
-		justify-content: space-between;
-		padding: 0 8px;
-	}
-
-	.brand {
-		gap: 9px;
-		color: #21231f;
-		font-size: 20px;
-		font-weight: 700;
-		letter-spacing: -0.04em;
-		text-decoration: none;
-	}
-
-	.brand-mark {
-		position: relative;
-		display: grid;
-		width: 27px;
-		height: 27px;
-		place-items: center;
-		transform: rotate(-7deg);
-		border: 1px solid #252722;
-		border-radius: 9px 9px 11px 9px;
-		background: #f7da75;
-		box-shadow: 2px 2px 0 #252722;
-	}
-
-	.brand-mark span {
-		width: 5px;
-		height: 5px;
-		border-radius: 50%;
-		background: #252722;
-		box-shadow: 5px 5px 0 -1px #252722;
-	}
-
-	.mobile-close,
 	.menu-button {
 		display: none;
-	}
-
-	.desktop-collapse,
-	.menu-button {
 		width: 30px;
 		height: 30px;
 		place-items: center;
@@ -1203,252 +966,30 @@
 		cursor: pointer;
 	}
 
-	.desktop-collapse {
-		display: grid;
-		flex: 0 0 30px;
-	}
-
-	.desktop-collapse:hover,
 	.menu-button:hover {
 		border-color: #d9ddd4;
 		background: #f0f2ed;
 		color: #252722;
 	}
 
-	.workspace-card {
-		gap: 10px;
-		margin: 29px 4px 20px;
-		border: 1px solid var(--line);
-		border-radius: 12px;
-		background: white;
-		padding: 10px;
-		box-shadow: 0 3px 12px rgba(40, 44, 36, 0.035);
-	}
-
-	.avatar {
-		display: grid;
-		width: 34px;
-		height: 34px;
-		flex: 0 0 34px;
-		place-items: center;
-		border-radius: 10px;
-		background: #dfe9de;
-		color: #3f5441;
-		font-size: 11px;
-		font-weight: 750;
-	}
-
-	.workspace-card div:last-child,
-	.privacy-copy {
-		display: flex;
-		min-width: 0;
-		flex-direction: column;
-	}
-
-	.workspace-card strong,
-	.sidebar-foot strong {
-		font-size: 12px;
-		font-weight: 650;
-	}
-
-	.workspace-card span,
-	.sidebar-foot span {
-		margin-top: 2px;
-		color: var(--muted);
-		font-size: 10px;
-	}
-
-	.board-heading {
-		justify-content: space-between;
-		padding: 0 8px 7px 10px;
-		color: #62685f;
-		font-size: 10px;
-		font-weight: 700;
-		letter-spacing: 0.11em;
-		text-transform: uppercase;
-	}
-
-	.board-heading button {
-		display: grid;
-	}
-
-	.board-heading button,
-	.mobile-close {
-		width: 28px;
-		height: 28px;
-		place-items: center;
-		border-radius: 8px;
-		cursor: pointer;
-	}
-
-	.board-heading button:hover,
-	.mobile-close:hover {
-		background: #eef0eb;
-		color: #252722;
-	}
-
-	.board-list {
-		display: flex;
-		min-height: 0;
-		flex: 1;
-		flex-direction: column;
-		gap: 3px;
-		overflow: auto;
-	}
-
-	.board-list-item {
-		position: relative;
-		border-radius: 11px;
-		transition: background 140ms ease;
-	}
-
-	.board-select {
-		width: 100%;
-		gap: 10px;
-		border-radius: 11px;
-		padding: 8px 60px 8px 8px;
-		text-align: left;
-		cursor: pointer;
-	}
-
-	.board-list-item:hover {
-		background: #f0f2ed;
-	}
-
-	.board-list-item.active {
-		background: #ebece7;
-	}
-
-	.board-actions {
-		position: absolute;
-		top: 50%;
-		right: 5px;
-		display: flex;
-		gap: 1px;
-		transform: translateY(-50%);
-		opacity: 0;
-		transition: opacity 120ms ease;
-		pointer-events: none;
-	}
-
-	.board-list-item:hover .board-actions,
-	.board-list-item:focus-within .board-actions,
-	.board-list-item.active .board-actions {
-		opacity: 1;
-		pointer-events: auto;
-	}
-
-	.board-actions button {
-		display: grid;
-		width: 25px;
-		height: 28px;
-		place-items: center;
-		border-radius: 7px;
-		color: #686e64;
-		cursor: pointer;
-	}
-
-	.board-actions button:hover {
-		background: rgba(255, 255, 255, 0.72);
-		color: #282b26;
-	}
-
-	.board-actions button:last-child:hover {
-		color: #914d4d;
-	}
-
-	.board-actions button:disabled {
-		cursor: not-allowed;
-		opacity: 0.35;
-	}
-
-	.board-swatch {
-		display: grid;
-		width: 34px;
-		height: 34px;
-		flex: 0 0 34px;
-		place-items: center;
-		border: 1px solid rgba(52, 56, 48, 0.09);
-		border-radius: 9px;
-		color: rgba(38, 42, 34, 0.65);
-	}
-
-	.board-swatch.butter,
 	.sticky-note.butter {
 		background: #ffefaa;
 	}
 
-	.board-swatch.blush,
 	.sticky-note.blush {
 		background: #ffd9dc;
 	}
 
-	.board-swatch.mint,
 	.sticky-note.mint {
 		background: #d9eed8;
 	}
 
-	.board-swatch.lilac,
 	.sticky-note.lilac {
 		background: #e7dcf6;
 	}
 
-	.board-swatch.sky,
 	.sticky-note.sky {
 		background: #d9eafa;
-	}
-
-	.board-copy {
-		display: flex;
-		min-width: 0;
-		flex: 1;
-		flex-direction: column;
-	}
-
-	.board-copy strong {
-		overflow: hidden;
-		font-size: 12px;
-		font-weight: 620;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.board-copy small {
-		margin-top: 3px;
-		color: #62685f;
-		font-size: 10px;
-	}
-
-	.sidebar-foot {
-		gap: 10px;
-		border-top: 1px solid var(--line);
-		padding: 14px 9px 2px;
-	}
-
-	.sidebar-foot form {
-		margin-left: auto;
-	}
-
-	.sidebar-foot button {
-		border: 0;
-		background: none;
-		padding: 5px 0 5px 5px;
-		color: var(--muted);
-		font-size: 10px;
-		cursor: pointer;
-	}
-
-	.sidebar-foot button:hover {
-		color: var(--ink);
-	}
-
-	.privacy-dot {
-		width: 9px;
-		height: 9px;
-		border: 2px solid white;
-		border-radius: 50%;
-		background: #78a57b;
-		box-shadow: 0 0 0 1px #78a57b;
 	}
 
 	.workspace {
@@ -1877,7 +1418,7 @@
 		left: 0;
 		z-index: 3;
 		display: flex;
-		height: 150px;
+		height: var(--note-height);
 		flex-direction: column;
 		border: 1px solid rgba(61, 65, 56, 0.07);
 		border-radius: 7px 7px 13px 7px;
@@ -2179,65 +1720,15 @@
 		border-radius: 0 8px 8px 0;
 	}
 
-	.sidebar-scrim {
-		display: none;
-	}
-
 	@media (min-width: 821px) {
-		.sidebar-collapsed .sidebar {
-			visibility: hidden;
-			width: 0;
-			flex-basis: 0;
-			border-color: transparent;
-			padding-right: 0;
-			padding-left: 0;
-		}
-
-		.sidebar-collapsed .menu-button {
+		.menu-button.visible {
 			display: grid;
 		}
 	}
 
 	@media (max-width: 820px) {
-		.sidebar {
-			position: fixed;
-			top: 0;
-			bottom: 0;
-			left: 0;
-			width: 248px;
-			transform: translateX(-102%);
-			box-shadow: 18px 0 50px rgba(42, 47, 38, 0.14);
-			transition: transform 180ms ease;
-		}
-
-		.sidebar-open .sidebar {
-			transform: translateX(0);
-		}
-
-		.sidebar-scrim {
-			position: fixed;
-			inset: 0;
-			z-index: 25;
-			display: block;
-			background: rgba(37, 40, 34, 0.2);
-			opacity: 0;
-			pointer-events: none;
-			transition: opacity 180ms ease;
-			backdrop-filter: blur(1px);
-		}
-
-		.sidebar-open .sidebar-scrim {
-			opacity: 1;
-			pointer-events: auto;
-		}
-
-		.mobile-close,
 		.menu-button {
 			display: grid;
-		}
-
-		.desktop-collapse {
-			display: none;
 		}
 
 		.menu-button {

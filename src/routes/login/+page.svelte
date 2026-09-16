@@ -53,6 +53,8 @@
 				<p class="form-error">That username or password is not correct.</p>
 			{:else if form?.rateLimited}
 				<p class="form-error">Too many attempts. Try again in a few minutes.</p>
+			{:else if form?.tooLarge}
+				<p class="form-error">That sign-in request was too large. Please try again.</p>
 			{:else if form?.unavailable}
 				<p class="form-error">Authentication has not been configured yet.</p>
 			{/if}

@@ -1,5 +1,6 @@
 import { dev } from '$app/environment';
 import type { Cookies } from '@sveltejs/kit';
+import { authPolicy } from './auth-policy.js';
 
 export const sessionCookie = 'tack_session';
 export const developmentUserId = 'development-janedoe';
@@ -8,16 +9,7 @@ export const developmentAccount = {
 	password: 'Tack-Janedoe-Dev-2026!'
 } as const;
 
-const sessionLifetime = 60 * 60 * 24 * 30;
-const usernamePattern = /^[a-z0-9][a-z0-9_-]{2,31}$/;
-const dummySalt = 'AAAAAAAAAAAAAAAAAAAAAA';
-const dummyHash = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
-const maxPasswordIterations = 100_000;
-const dummyIterations = maxPasswordIterations;
-const devSessionSecret = 'tack-development-session-secret';
-const loginWindowMs = 10 * 60 * 1000;
-const maxAccountLoginAttempts = 10;
-const maxClientLoginAttempts = 50;
+const DEVELOPMENT_SESSION_SIGNING_SECRET = 'tack-development-session-secret';
 
 export interface AuthenticatedUser {
 	id: string;
@@ -46,7 +38,7 @@ export function authIsConfigured(platform: App.Platform | undefined): boolean {
 
 export function normalizeUsername(value: string): string | undefined {
 	const username = value.trim().toLowerCase();
-	return usernamePattern.test(username) ? username : undefined;
+	return authPolicy.username.pattern.test(username) ? username : undefined;
 }
 
 function encodeBase64Url(bytes: Uint8Array): string {
@@ -64,6 +56,12 @@ function decodeBase64Url(value: string): Uint8Array<ArrayBuffer> {
 	}
 	return bytes;
 }
+
+const FALLBACK_PASSWORD_RECORD = Object.freeze({
+	salt: encodeBase64Url(new Uint8Array(authPolicy.password.pbkdf2.saltLengthBytes)),
+	hash: encodeBase64Url(new Uint8Array(authPolicy.password.pbkdf2.derivedKeyLengthBytes)),
+	iterations: authPolicy.password.pbkdf2.iterations
+});
 
 async function sha256(value: string): Promise<string> {
 	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
@@ -93,7 +91,11 @@ function equalConstantTime(left: string, right: string): boolean {
 }
 
 async function derivePassword(password: string, salt: string, iterations: number): Promise<string> {
-	if (!Number.isInteger(iterations) || iterations < 1 || iterations > maxPasswordIterations) {
+	if (
+		!Number.isInteger(iterations) ||
+		iterations < 1 ||
+		iterations > authPolicy.password.pbkdf2.iterations
+	) {
 		throw new Error('Unsupported password iteration count');
 	}
 	const key = await crypto.subtle.importKey(
@@ -111,7 +113,7 @@ async function derivePassword(password: string, salt: string, iterations: number
 			salt: decodeBase64Url(salt)
 		},
 		key,
-		256
+		authPolicy.password.pbkdf2.derivedKeyLengthBytes * 8
 	);
 	return encodeBase64Url(new Uint8Array(bits));
 }
@@ -163,16 +165,20 @@ export async function authenticateAccount(
 		return { id: developmentUserId, username, sessionVersion: 1 };
 	}
 
-	await derivePassword(password, dummySalt, dummyIterations).then((hash) =>
-		equalConstantTime(hash, dummyHash)
-	);
+	await derivePassword(
+		password,
+		FALLBACK_PASSWORD_RECORD.salt,
+		FALLBACK_PASSWORD_RECORD.iterations
+	).then((hash) => equalConstantTime(hash, FALLBACK_PASSWORD_RECORD.hash));
 	return undefined;
 }
 
 function createDevSession(user: AuthenticatedUser): Promise<string> {
-	const expiresAt = Math.floor(Date.now() / 1000) + sessionLifetime;
+	const expiresAt = Math.floor(Date.now() / 1000) + authPolicy.session.durationSeconds;
 	const payload = `${user.username}.${expiresAt.toString(36)}`;
-	return sign(payload, devSessionSecret).then((signature) => `dev.${payload}.${signature}`);
+	return sign(payload, DEVELOPMENT_SESSION_SIGNING_SECRET).then(
+		(signature) => `dev.${payload}.${signature}`
+	);
 }
 
 async function readDevSession(token: string): Promise<AuthenticatedUser | undefined> {
@@ -189,7 +195,7 @@ async function readDevSession(token: string): Promise<AuthenticatedUser | undefi
 	}
 	const expiresAt = Number.parseInt(expiresInput, 36);
 	if (!Number.isFinite(expiresAt) || expiresAt <= Math.floor(Date.now() / 1000)) return undefined;
-	const expected = await sign(`${username}.${expiresInput}`, devSessionSecret);
+	const expected = await sign(`${username}.${expiresInput}`, DEVELOPMENT_SESSION_SIGNING_SECRET);
 	return equalConstantTime(signature, expected)
 		? { id: developmentUserId, username, sessionVersion: 1 }
 		: undefined;
@@ -210,7 +216,13 @@ export async function createSession(
 					`INSERT INTO sessions (token_hash, user_id, session_version, expires_at, created_at)
 					 VALUES (?, ?, ?, ?, ?)`
 				)
-				.bind(await sha256(token), user.id, user.sessionVersion, now + sessionLifetime * 1000, now)
+				.bind(
+					await sha256(token),
+					user.id,
+					user.sessionVersion,
+					now + authPolicy.session.durationMilliseconds,
+					now
+				)
 		]);
 		return token;
 	}
@@ -269,16 +281,13 @@ export async function consumeLoginAttempt(
 	const database = platform?.env.DB;
 	if (!database) return dev;
 	const now = Date.now();
-	const resetAt = now + loginWindowMs;
+	const resetAt = now + authPolicy.loginRateLimit.windowMilliseconds;
 	const username = normalizeUsername(usernameInput) ?? usernameInput.trim().toLowerCase();
 
 	try {
 		await database.prepare('DELETE FROM login_attempts WHERE reset_at <= ?').bind(now).run();
-		const [clientKey, accountKey] = await Promise.all([
-			sha256(`client:${clientId}`),
-			sha256(`account:${clientId}:${username}`)
-		]);
-		const recordAttempt = (clientKey: string) =>
+		const clientKey = await sha256(`client:${clientId}`);
+		const recordAttempt = (key: string) =>
 			database
 				.prepare(
 					`INSERT INTO login_attempts (client_key, attempt_count, reset_at) VALUES (?, 1, ?)
@@ -286,17 +295,23 @@ export async function consumeLoginAttempt(
 					 attempt_count = login_attempts.attempt_count + 1
 					 RETURNING attempt_count`
 				)
-				.bind(clientKey, resetAt)
+				.bind(key, resetAt)
 				.first<{ attempt_count: number }>();
-		const [clientAttempt, accountAttempt] = await Promise.all([
-			recordAttempt(clientKey),
-			recordAttempt(accountKey)
-		]);
+		const clientAttempt = await recordAttempt(clientKey);
+		if (
+			!clientAttempt ||
+			clientAttempt.attempt_count > authPolicy.loginRateLimit.maxAttempts.perClient
+		) {
+			return false;
+		}
+
+		const clientAndUsernameAttempt = await recordAttempt(
+			await sha256(`account:${clientId}:${username}`)
+		);
 		return Boolean(
-			clientAttempt &&
-			accountAttempt &&
-			clientAttempt.attempt_count <= maxClientLoginAttempts &&
-			accountAttempt.attempt_count <= maxAccountLoginAttempts
+			clientAndUsernameAttempt &&
+			clientAndUsernameAttempt.attempt_count <=
+				authPolicy.loginRateLimit.maxAttempts.perClientAndUsername
 		);
 	} catch (error) {
 		if (dev) return true;
@@ -328,6 +343,6 @@ export function sessionCookieOptions(secure: boolean) {
 		httpOnly: true,
 		sameSite: 'strict' as const,
 		secure,
-		maxAge: sessionLifetime
+		maxAge: authPolicy.session.durationSeconds
 	};
 }

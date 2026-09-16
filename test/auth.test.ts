@@ -10,6 +10,7 @@ import {
 	getAuthenticatedUser,
 	sessionCookie
 } from '$lib/server/auth';
+import { actions as loginActions, load as loadLoginPage } from '../src/routes/login/+page.server';
 import { platform, seedUser } from './helpers';
 
 function cookiesWithSession(token: string): Cookies {
@@ -56,7 +57,35 @@ describe('D1 authentication', () => {
 		).resolves.toBeUndefined();
 	});
 
-	it('enforces account and client login limits and clears successful account attempts', async () => {
+	it('redirects an authenticated user away from the login page', async () => {
+		const fixture = await seedUser();
+		const user = await authenticateAccount(platform, fixture.username, fixture.password);
+		const token = await createSession(platform, user!);
+
+		await expect(
+			loadLoginPage({ cookies: cookiesWithSession(token), platform } as Parameters<
+				typeof loadLoginPage
+			>[0])
+		).rejects.toMatchObject({ status: 303, location: '/' });
+	});
+
+	it('rejects oversized login bodies without relying on a content-length header', async () => {
+		const response = await loginActions.default({
+			cookies: cookiesWithSession(''),
+			getClientAddress: () => '127.0.0.1',
+			platform,
+			request: new Request('https://tack.test/login', {
+				method: 'POST',
+				body: 'x'.repeat(2_049),
+				headers: { 'content-type': 'application/x-www-form-urlencoded' }
+			}),
+			url: new URL('https://tack.test/login')
+		} as Parameters<typeof loginActions.default>[0]);
+
+		expect(response).toMatchObject({ status: 413, data: { tooLarge: true } });
+	});
+
+	it('enforces client-and-username and client login limits without growing denied buckets', async () => {
 		for (let attempt = 1; attempt <= 10; attempt += 1) {
 			await expect(consumeLoginAttempt(platform, 'client-a', 'test-user')).resolves.toBe(true);
 		}
@@ -71,5 +100,17 @@ describe('D1 authentication', () => {
 			);
 		}
 		await expect(consumeLoginAttempt(platform, 'client-b', 'one-more-user')).resolves.toBe(false);
+		const rowsBefore = await env.DB.prepare('SELECT COUNT(*) AS count FROM login_attempts').first<{
+			count: number;
+		}>();
+		for (let attempt = 0; attempt < 10; attempt += 1) {
+			await expect(
+				consumeLoginAttempt(platform, 'client-b', `blocked-user-${attempt}`)
+			).resolves.toBe(false);
+		}
+		const rowsAfter = await env.DB.prepare('SELECT COUNT(*) AS count FROM login_attempts').first<{
+			count: number;
+		}>();
+		expect(rowsAfter?.count).toBe(rowsBefore?.count);
 	});
 });

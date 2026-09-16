@@ -55,6 +55,7 @@ npx wrangler d1 migrations apply tack-db --remote
 ## Quality checks
 
 ```sh
+npm test
 npm run check
 npm run lint
 npm run build
@@ -65,7 +66,13 @@ Run `npm run format` to format the codebase. After changing bindings in `wrangle
 
 ## Deployment
 
-Authenticate Wrangler with the intended Cloudflare account, then build and deploy the Worker:
+Pushes to `main` run the integration tests and quality checks, apply pending D1 migrations, and
+deploy the Worker through GitHub Actions. The repository must define `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID` Actions secrets. The API token needs Workers Scripts Write and D1 Write
+permissions scoped to the deployment account.
+
+To deploy manually, authenticate Wrangler with the intended Cloudflare account, then build and
+deploy the Worker:
 
 ```sh
 npx wrangler login

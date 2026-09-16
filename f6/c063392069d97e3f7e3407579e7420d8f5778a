@@ -1,0 +1,25 @@
+src/lib/board-layout.ts
+  s_f408b818a89ac5::t_a96d3a7ced758f 1-191
+src/lib/client/workspace-api.ts
+  s_f408b818a89ac5::t_338dd398e9d446 1-58
+src/routes/api/workspace/+server.ts
+  s_f408b818a89ac5::t_3afca0cd23e895 2-9,12-14,18,20-21,24-30,32,37-40,43-49,53,55-56,58-60,62
+test/auth.test.ts
+  s_f408b818a89ac5::t_d21e9483517104 13,60-88,103-114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "f6c063392069d97e3f7e3407579e7420d8f5778a",
+  "prompts": {},
+  "sessions": {
+    "s_f408b818a89ac5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_f5b9034e5ffe8tRmYVVP7TP32e",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "francisca <francisca@cloudflare.com>"
+    }
+  }
+}

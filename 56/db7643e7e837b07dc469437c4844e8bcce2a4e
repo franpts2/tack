@@ -1,0 +1,39 @@
+CONTRIBUTING.md
+  s_9e38f5801fc8ee::t_e6273e9dcd3206 1-40
+README.md
+  s_b6647ac60d00d1::t_ec61795255d846 3,7-21,25,28,32,39-40,42,45,48,50-62,64-66,73,76,79-88,92-93,95-98,106-112
+docs/architecture.md
+  s_9e38f5801fc8ee::t_6da5143205d422 1-76
+src/lib/server/auth/rate-limit.ts
+  s_b6647ac60d00d1::t_76a56ebf19a40c 1-68
+src/lib/workspace-contract.ts
+  s_b6647ac60d00d1::t_2c74bee775e071 2,30-62
+test/board.test.ts
+  s_b6647ac60d00d1::t_0917537f07c2b5 11,17-18,62-63,97-156,199-218
+test/routes.test.ts
+  s_b6647ac60d00d1::t_578ab10ff2e007 1-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "56db7643e7e837b07dc469437c4844e8bcce2a4e",
+  "prompts": {},
+  "sessions": {
+    "s_9e38f5801fc8ee": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_f5145cd74ffezhyMwoClDIoOZY",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "francisca <francisca@cloudflare.com>"
+    },
+    "s_b6647ac60d00d1": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_f5160cc61ffeF0inyTVAX0IrJZ",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "francisca <francisca@cloudflare.com>"
+    }
+  }
+}

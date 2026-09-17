@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import type { Board } from '$lib/board';
-	import Icon from './Icon.svelte';
+	import Icon from '../Icon.svelte';
 
 	interface Props {
 		boards: Board[];

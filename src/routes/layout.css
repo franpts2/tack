@@ -6,6 +6,15 @@
 	--color-canvas: #f8f9f6;
 }
 
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		scroll-behavior: auto !important;
+		transition-duration: 0.01ms !important;
+	}
+}
+
 :root {
 	--ink: #252722;
 	--line: #e5e8e1;

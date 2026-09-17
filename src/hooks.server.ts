@@ -11,7 +11,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 	let user;
 	try {
 		user = await getAuthenticatedUser(event.cookies, event.platform);
-	} catch {
+	} catch (error) {
+		console.error('Failed to read an authenticated session', error);
 		return new Response('Tack authentication is temporarily unavailable.', { status: 503 });
 	}
 	if (!user) {

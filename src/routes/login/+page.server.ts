@@ -10,6 +10,7 @@ import {
 	sessionCookieOptions
 } from '$lib/server/auth';
 import { authPolicy } from '$lib/server/auth-policy.js';
+import { hasMediaType } from '$lib/server/http';
 import { readRequestText, RequestBodyTooLargeError } from '$lib/server/request-body';
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
@@ -29,7 +30,7 @@ export const actions: Actions = {
 	default: async ({ cookies, getClientAddress, platform, request, url }) => {
 		if (!authIsConfigured(platform)) return fail(503, { unavailable: true });
 
-		if (!request.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded')) {
+		if (!hasMediaType(request, 'application/x-www-form-urlencoded')) {
 			return fail(400, { incorrect: true, username: '' });
 		}
 		let formBody: string;

@@ -18,6 +18,7 @@
 	import { NOTE_COLORS, type Board, type BoardSection, type Note } from '$lib/board';
 	import { saveWorkspaceRequest } from '$lib/client/workspace-api';
 	import { WorkspaceSync, type WorkspaceSyncState } from '$lib/client/workspace-sync';
+	import { workspacePolicy } from '$lib/workspace-policy';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -49,7 +50,7 @@
 				startWorldY: number;
 				startSectionX: number;
 				startSectionY: number;
-				notes: Array<{ id: string; x: number; y: number }>;
+				notes: Array<{ index: number; x: number; y: number }>;
 		  }
 		| {
 				kind: 'resize';
@@ -90,7 +91,16 @@
 
 	let activeBoard = $derived(boards.find((board) => board.id === activeBoardId) ?? boards[0]);
 	let boardProjection = $derived(projectBoard(activeBoard));
-	let zoomLabel = $derived(`${Math.round(activeBoard.viewport.scale * 100)}%`);
+	let displayViewport = $derived({
+		x: clampViewportOffset(activeBoard.viewport.x),
+		y: clampViewportOffset(activeBoard.viewport.y),
+		scale: clamp(
+			activeBoard.viewport.scale,
+			workspacePolicy.viewport.minScale,
+			workspacePolicy.viewport.maxScale
+		)
+	});
+	let zoomLabel = $derived(`${Math.round(displayViewport.scale * 100)}%`);
 
 	const workspaceSync = new WorkspaceSync({
 		initialRevision: untrack(() => data.workspaceRevision),
@@ -159,10 +169,35 @@
 		workspaceSync.markDirty();
 	}
 
+	function clampCoordinate(value: number) {
+		return clamp(
+			value,
+			-workspacePolicy.coordinate.maxAbsoluteValue,
+			workspacePolicy.coordinate.maxAbsoluteValue
+		);
+	}
+
+	function clampViewportOffset(value: number) {
+		return clamp(
+			value,
+			-workspacePolicy.viewport.maxAbsoluteOffset,
+			workspacePolicy.viewport.maxAbsoluteOffset
+		);
+	}
+
+	function displaySection(section: BoardSection) {
+		return {
+			x: clampCoordinate(section.x),
+			y: clampCoordinate(section.y),
+			width: clamp(section.width, 1, workspacePolicy.section.maxDimension),
+			height: clamp(section.height, 1, workspacePolicy.section.maxDimension)
+		};
+	}
+
 	function snapViewport(board: Board = activeBoard) {
 		const density = window.devicePixelRatio || 1;
-		board.viewport.x = Math.round(board.viewport.x * density) / density;
-		board.viewport.y = Math.round(board.viewport.y * density) / density;
+		board.viewport.x = clampViewportOffset(Math.round(board.viewport.x * density) / density);
+		board.viewport.y = clampViewportOffset(Math.round(board.viewport.y * density) / density);
 	}
 
 	function markCameraMoving() {
@@ -179,8 +214,8 @@
 	function pointToWorld(clientX: number, clientY: number) {
 		const bounds = canvasElement.getBoundingClientRect();
 		return {
-			x: (clientX - bounds.left - activeBoard.viewport.x) / activeBoard.viewport.scale,
-			y: (clientY - bounds.top - activeBoard.viewport.y) / activeBoard.viewport.scale
+			x: (clientX - bounds.left - displayViewport.x) / displayViewport.scale,
+			y: (clientY - bounds.top - displayViewport.y) / displayViewport.scale
 		};
 	}
 
@@ -269,8 +304,12 @@
 			id: crypto.randomUUID(),
 			text: '',
 			color: NOTE_COLORS[activeBoard.notes.length % NOTE_COLORS.length],
-			x: selectedSection ? selectedSection.x + 24 : center.x - boardGeometry.note.width / 2,
-			y: selectedSection ? selectedSection.y + 90 : center.y - boardGeometry.note.height / 2,
+			x: clampCoordinate(
+				selectedSection ? selectedSection.x + 24 : center.x - boardGeometry.note.width / 2
+			),
+			y: clampCoordinate(
+				selectedSection ? selectedSection.y + 90 : center.y - boardGeometry.note.height / 2
+			),
 			sectionId: selectedSection?.id
 		};
 
@@ -290,8 +329,8 @@
 			id: crypto.randomUUID(),
 			title: 'New section',
 			layout: 'freeform',
-			x: center.x - 270,
-			y: center.y - 180,
+			x: clampCoordinate(center.x - 270),
+			y: clampCoordinate(center.y - 180),
 			width: 540,
 			height: 360
 		};
@@ -343,8 +382,8 @@
 			pointerId: event.pointerId,
 			startClientX: event.clientX,
 			startClientY: event.clientY,
-			startViewportX: activeBoard.viewport.x,
-			startViewportY: activeBoard.viewport.y
+			startViewportX: displayViewport.x,
+			startViewportY: displayViewport.y
 		};
 	}
 
@@ -384,9 +423,11 @@
 			startWorldY: point.y,
 			startSectionX: section.x,
 			startSectionY: section.y,
-			notes: activeBoard.notes
-				.filter((note) => note.sectionId === section.id && section.layout === 'freeform')
-				.map((note) => ({ id: note.id, x: note.x, y: note.y }))
+			notes: activeBoard.notes.flatMap((note, index) =>
+				note.sectionId === section.id && section.layout === 'freeform'
+					? [{ index, x: note.x, y: note.y }]
+					: []
+			)
 		};
 		selectedSectionId = section.id;
 		selectedNoteId = undefined;
@@ -420,12 +461,13 @@
 				(candidate) => candidate.id === interactionState.stackSectionId
 			);
 			if (!section) return;
+			const sectionBounds = displaySection(section);
 
 			const outsideSection =
-				point.x < section.x - 32 ||
-				point.x > section.x + section.width + 32 ||
-				point.y < section.y - 32 ||
-				point.y > section.y + section.height + 32;
+				point.x < sectionBounds.x - 32 ||
+				point.x > sectionBounds.x + sectionBounds.width + 32 ||
+				point.y < sectionBounds.y - 32 ||
+				point.y > sectionBounds.y + sectionBounds.height + 32;
 
 			if (!outsideSection) {
 				reorderStackNote(activeBoard, note, section, point.y);
@@ -433,8 +475,8 @@
 			}
 
 			note.sectionId = undefined;
-			note.x = point.x - boardGeometry.note.width / 2;
-			note.y = point.y - 24;
+			note.x = clampCoordinate(point.x - boardGeometry.note.width / 2);
+			note.y = clampCoordinate(point.y - 24);
 			interactionState.stackSectionId = undefined;
 			interactionState.startWorldX = point.x;
 			interactionState.startWorldY = point.y;
@@ -443,8 +485,12 @@
 			return;
 		}
 
-		note.x = interactionState.startNoteX + (point.x - interactionState.startWorldX);
-		note.y = interactionState.startNoteY + (point.y - interactionState.startWorldY);
+		note.x = clampCoordinate(
+			interactionState.startNoteX + (point.x - interactionState.startWorldX)
+		);
+		note.y = clampCoordinate(
+			interactionState.startNoteY + (point.y - interactionState.startWorldY)
+		);
 	}
 
 	function handlePointerMove(event: PointerEvent) {
@@ -452,10 +498,12 @@
 
 		if (interaction.kind === 'pan') {
 			markCameraMoving();
-			activeBoard.viewport.x =
-				interaction.startViewportX + event.clientX - interaction.startClientX;
-			activeBoard.viewport.y =
-				interaction.startViewportY + event.clientY - interaction.startClientY;
+			activeBoard.viewport.x = clampViewportOffset(
+				interaction.startViewportX + event.clientX - interaction.startClientX
+			);
+			activeBoard.viewport.y = clampViewportOffset(
+				interaction.startViewportY + event.clientY - interaction.startClientY
+			);
 			markWorkspaceDirty();
 			return;
 		}
@@ -475,29 +523,33 @@
 		if (!section) return;
 
 		if (interaction.kind === 'section') {
-			const deltaX = point.x - interaction.startWorldX;
-			const deltaY = point.y - interaction.startWorldY;
-			section.x = interaction.startSectionX + deltaX;
-			section.y = interaction.startSectionY + deltaY;
+			section.x = clampCoordinate(interaction.startSectionX + point.x - interaction.startWorldX);
+			section.y = clampCoordinate(interaction.startSectionY + point.y - interaction.startWorldY);
+			const deltaX = section.x - interaction.startSectionX;
+			const deltaY = section.y - interaction.startSectionY;
 			for (const initialNote of interaction.notes) {
-				const note = activeBoard.notes.find((candidate) => candidate.id === initialNote.id);
+				const note = activeBoard.notes[initialNote.index];
 				if (note) {
-					note.x = initialNote.x + deltaX;
-					note.y = initialNote.y + deltaY;
+					note.x = clampCoordinate(initialNote.x + deltaX);
+					note.y = clampCoordinate(initialNote.y + deltaY);
 				}
 			}
 			markWorkspaceDirty();
 			return;
 		}
 
-		section.width = Math.max(
+		section.width = clamp(
+			interaction.startWidth + point.x - interaction.startWorldX,
 			boardGeometry.section.minWidth,
-			interaction.startWidth + point.x - interaction.startWorldX
+			workspacePolicy.section.maxDimension
 		);
-		section.height = Math.max(
+		section.height = clamp(
+			Math.max(
+				section.layout === 'stack' ? requiredStackHeight(stackNotes(section.id).length) : 0,
+				interaction.startHeight + point.y - interaction.startWorldY
+			),
 			boardGeometry.section.minHeight,
-			section.layout === 'stack' ? requiredStackHeight(stackNotes(section.id).length) : 0,
-			interaction.startHeight + point.y - interaction.startWorldY
+			workspacePolicy.section.maxDimension
 		);
 		markWorkspaceDirty();
 	}
@@ -513,15 +565,15 @@
 				const position = notePosition(note);
 				const centerX = position.x + position.width / 2;
 				const centerY = position.y + boardGeometry.note.height / 2;
-				const containingSection = [...activeBoard.sections]
-					.reverse()
-					.find(
-						(section) =>
-							centerX > section.x &&
-							centerX < section.x + section.width &&
-							centerY > section.y &&
-							centerY < section.y + section.height
+				const containingSection = [...activeBoard.sections].reverse().find((section) => {
+					const sectionBounds = displaySection(section);
+					return (
+						centerX > sectionBounds.x &&
+						centerX < sectionBounds.x + sectionBounds.width &&
+						centerY > sectionBounds.y &&
+						centerY < sectionBounds.y + sectionBounds.height
 					);
+				});
 				const sectionChanged = note.sectionId !== containingSection?.id;
 				note.sectionId = containingSection?.id;
 				if (containingSection) ensureStackHeight(containingSection, projectBoard(activeBoard));
@@ -540,6 +592,7 @@
 
 	function handleWheel(event: WheelEvent) {
 		const viewport = activeBoard.viewport;
+		const baseViewport = displayViewport;
 		const textarea = event.target instanceof HTMLTextAreaElement ? event.target : undefined;
 		const maxScroll = textarea ? textarea.scrollHeight - textarea.clientHeight : 0;
 		const canScrollTextarea =
@@ -557,32 +610,33 @@
 			const bounds = canvasElement.getBoundingClientRect();
 			const pointerX = event.clientX - bounds.left;
 			const pointerY = event.clientY - bounds.top;
-			const worldX = (pointerX - viewport.x) / viewport.scale;
-			const worldY = (pointerY - viewport.y) / viewport.scale;
+			const worldX = (pointerX - baseViewport.x) / baseViewport.scale;
+			const worldY = (pointerY - baseViewport.y) / baseViewport.scale;
 			const nextScale = clamp(
-				viewport.scale * Math.exp(-event.deltaY * 0.008),
+				baseViewport.scale * Math.exp(-event.deltaY * 0.008),
 				boardGeometry.viewport.minScale,
 				boardGeometry.viewport.maxScale
 			);
-			viewport.x = pointerX - worldX * nextScale;
-			viewport.y = pointerY - worldY * nextScale;
+			viewport.x = clampViewportOffset(pointerX - worldX * nextScale);
+			viewport.y = clampViewportOffset(pointerY - worldY * nextScale);
 			viewport.scale = nextScale;
 			markWorkspaceDirty();
 			return;
 		}
 
-		viewport.x -= event.deltaX;
-		viewport.y -= event.deltaY;
+		viewport.x = clampViewportOffset(baseViewport.x - event.deltaX);
+		viewport.y = clampViewportOffset(baseViewport.y - event.deltaY);
 		markWorkspaceDirty();
 	}
 
 	function setZoom(nextScale: number) {
 		const bounds = canvasElement.getBoundingClientRect();
 		const viewport = activeBoard.viewport;
+		const baseViewport = displayViewport;
 		const centerX = bounds.width / 2;
 		const centerY = bounds.height / 2;
-		const worldX = (centerX - viewport.x) / viewport.scale;
-		const worldY = (centerY - viewport.y) / viewport.scale;
+		const worldX = (centerX - baseViewport.x) / baseViewport.scale;
+		const worldY = (centerY - baseViewport.y) / baseViewport.scale;
 		viewport.scale = clamp(
 			nextScale,
 			boardGeometry.viewport.minScale,
@@ -624,10 +678,10 @@
 			fitBoard();
 		} else if (!hasModifier && (event.key === '=' || event.key === '+')) {
 			event.preventDefault();
-			setZoom(activeBoard.viewport.scale + 0.1);
+			setZoom(displayViewport.scale + 0.1);
 		} else if (!hasModifier && event.key === '-') {
 			event.preventDefault();
-			setZoom(activeBoard.viewport.scale - 0.1);
+			setZoom(displayViewport.scale - 0.1);
 		}
 	}
 </script>
@@ -723,22 +777,23 @@
 			class:dragging={interaction?.kind === 'note' || interaction?.kind === 'section'}
 			class:camera-moving={cameraMoving}
 			class="canvas"
-			style={`--grid-size: ${24 * activeBoard.viewport.scale}px; --grid-x: ${activeBoard.viewport.x}px; --grid-y: ${activeBoard.viewport.y}px; --note-height: ${boardGeometry.note.height}px;`}
+			style={`--grid-size: ${24 * displayViewport.scale}px; --grid-x: ${displayViewport.x}px; --grid-y: ${displayViewport.y}px; --note-height: ${boardGeometry.note.height}px;`}
 			aria-label={`${activeBoard.title} canvas`}
 			onpointerdown={beginPan}
 			onwheel={handleWheel}
 		>
 			<div
 				class="world"
-				style={`transform: translate(${activeBoard.viewport.x}px, ${activeBoard.viewport.y}px) scale(${activeBoard.viewport.scale});`}
+				style={`transform: translate(${displayViewport.x}px, ${displayViewport.y}px) scale(${displayViewport.scale});`}
 			>
 				{#each activeBoard.sections as section (section.id)}
+					{@const position = displaySection(section)}
 					<section
 						data-section-id={section.id}
 						class:selected={section.id === selectedSectionId}
 						class:stack-section={section.layout === 'stack'}
 						class="board-section"
-						style={`transform: translate(${section.x}px, ${section.y}px); width: ${section.width}px; height: ${section.height}px;`}
+						style={`transform: translate(${position.x}px, ${position.y}px); width: ${position.width}px; height: ${position.height}px;`}
 					>
 						<header class="section-header">
 							<div class="section-identity">
@@ -893,7 +948,7 @@
 				<button
 					aria-label="Zoom out"
 					title="Zoom out"
-					onclick={() => setZoom(activeBoard.viewport.scale - 0.1)}
+					onclick={() => setZoom(displayViewport.scale - 0.1)}
 				>
 					<Icon name="zoom-out" size={16} />
 				</button>
@@ -903,7 +958,7 @@
 				<button
 					aria-label="Zoom in"
 					title="Zoom in"
-					onclick={() => setZoom(activeBoard.viewport.scale + 0.1)}
+					onclick={() => setZoom(displayViewport.scale + 0.1)}
 				>
 					<Icon name="zoom-in" size={16} />
 				</button>
@@ -921,13 +976,6 @@
 </div>
 
 <style>
-	:global(:root) {
-		--line: #e5e8e1;
-		--muted: #686e64;
-		--panel: rgba(255, 255, 255, 0.92);
-		--soft-shadow: 0 12px 32px rgba(45, 50, 39, 0.09);
-	}
-
 	button {
 		border: 0;
 		background: none;
@@ -973,23 +1021,23 @@
 	}
 
 	.sticky-note.butter {
-		background: #ffefaa;
+		background: var(--note-butter);
 	}
 
 	.sticky-note.blush {
-		background: #ffd9dc;
+		background: var(--note-blush);
 	}
 
 	.sticky-note.mint {
-		background: #d9eed8;
+		background: var(--note-mint);
 	}
 
 	.sticky-note.lilac {
-		background: #e7dcf6;
+		background: var(--note-lilac);
 	}
 
 	.sticky-note.sky {
-		background: #d9eafa;
+		background: var(--note-sky);
 	}
 
 	.workspace {

@@ -1,20 +1,14 @@
 import type { WorkspaceState } from '$lib/board';
 import {
+	isSaveWorkspaceResponse,
+	isWorkspaceApiError,
 	workspaceApi,
 	type SaveWorkspaceRequest,
-	type SaveWorkspaceResponse,
-	type WorkspaceApiError,
 	type WorkspaceApiErrorCode
 } from '$lib/workspace-contract';
 
 export type SaveWorkspaceResult =
 	{ ok: true; revision: number } | { ok: false; error: WorkspaceApiErrorCode };
-
-const errorCodes = new Set<unknown>(Object.values(workspaceApi.error));
-
-function isWorkspaceApiErrorCode(value: unknown): value is WorkspaceApiErrorCode {
-	return errorCodes.has(value);
-}
 
 export async function saveWorkspaceRequest(
 	userId: string,
@@ -33,15 +27,8 @@ export async function saveWorkspaceRequest(
 	});
 
 	if (response.ok) {
-		const result: unknown = await response.json();
-		if (
-			result &&
-			typeof result === 'object' &&
-			typeof (result as SaveWorkspaceResponse).revision === 'number' &&
-			Number.isSafeInteger((result as SaveWorkspaceResponse).revision)
-		) {
-			return { ok: true, revision: (result as SaveWorkspaceResponse).revision };
-		}
+		const result: unknown = await response.json().catch(() => undefined);
+		if (isSaveWorkspaceResponse(result)) return { ok: true, revision: result.revision };
 		return { ok: false, error: workspaceApi.error.storageUnavailable };
 	}
 
@@ -49,10 +36,8 @@ export async function saveWorkspaceRequest(
 		return { ok: false, error: workspaceApi.error.unauthenticated };
 	}
 	const result: unknown = await response.json().catch(() => undefined);
-	const error =
-		result && typeof result === 'object' ? (result as WorkspaceApiError).error : undefined;
 	return {
 		ok: false,
-		error: isWorkspaceApiErrorCode(error) ? error : workspaceApi.error.storageUnavailable
+		error: isWorkspaceApiError(result) ? result.error : workspaceApi.error.storageUnavailable
 	};
 }

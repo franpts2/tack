@@ -1,7 +1,8 @@
-import { isWorkspaceState } from '$lib/board';
 import { readRequestText, RequestBodyTooLargeError } from '$lib/server/request-body';
+import { hasMediaType } from '$lib/server/http';
 import { saveWorkspace, WorkspaceTooLargeError } from '$lib/server/workspace';
 import {
+	isSaveWorkspaceRequest,
 	workspaceApi,
 	type SaveWorkspaceResponse,
 	type WorkspaceApiError,
@@ -17,7 +18,7 @@ export const PUT: RequestHandler = async ({ locals, request, platform }) => {
 	if (request.headers.get('x-tack-user') !== locals.userId) {
 		return errorResponse(workspaceApi.error.accountChanged, 409);
 	}
-	if (!request.headers.get('content-type')?.startsWith('application/json')) {
+	if (!hasMediaType(request, 'application/json')) {
 		return errorResponse(workspaceApi.error.invalidWorkspace, 400);
 	}
 
@@ -36,18 +37,10 @@ export const PUT: RequestHandler = async ({ locals, request, platform }) => {
 	} catch {
 		return errorResponse(workspaceApi.error.invalidWorkspace, 400);
 	}
-	if (!body || typeof body !== 'object') {
+	if (!isSaveWorkspaceRequest(body)) {
 		return errorResponse(workspaceApi.error.invalidWorkspace, 400);
 	}
-	const { workspace, revision } = body as Record<string, unknown>;
-	if (
-		!isWorkspaceState(workspace) ||
-		typeof revision !== 'number' ||
-		!Number.isSafeInteger(revision) ||
-		revision < 1
-	) {
-		return errorResponse(workspaceApi.error.invalidWorkspace, 400);
-	}
+	const { workspace, revision } = body;
 
 	try {
 		const nextRevision = await saveWorkspace(platform, locals.userId, workspace, revision);

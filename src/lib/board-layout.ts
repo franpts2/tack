@@ -1,4 +1,5 @@
 import type { Board, BoardSection, Note, Viewport } from './board';
+import { workspacePolicy } from './workspace-policy';
 
 export interface Point {
 	x: number;
@@ -22,10 +23,13 @@ export interface BoardProjection {
 export const boardGeometry = Object.freeze({
 	note: Object.freeze({ width: 216, height: 150 }),
 	stack: Object.freeze({ gap: 12, insetX: 14, contentOffsetY: 64, bottomPadding: 28 }),
-	section: Object.freeze({ minWidth: 260, minHeight: 220 }),
+	section: Object.freeze({
+		minWidth: workspacePolicy.section.interactiveMinWidth,
+		minHeight: workspacePolicy.section.interactiveMinHeight
+	}),
 	viewport: Object.freeze({
-		minScale: 0.35,
-		maxScale: 2,
+		minScale: workspacePolicy.viewport.minScale,
+		maxScale: workspacePolicy.viewport.maxScale,
 		maxFitScale: 1.1,
 		default: Object.freeze({ x: 160, y: 120, scale: 1 })
 	})
@@ -58,19 +62,38 @@ export function projectBoard(board: Board): BoardProjection {
 		if (section?.layout === 'stack') {
 			const index = stackIndexByNoteId.get(note.id) ?? 0;
 			notePositions.set(note.id, {
-				x: section.x + boardGeometry.stack.insetX,
-				y:
+				x: clamp(
+					section.x + boardGeometry.stack.insetX,
+					-workspacePolicy.coordinate.maxAbsoluteValue,
+					workspacePolicy.coordinate.maxAbsoluteValue
+				),
+				y: clamp(
 					section.y +
-					boardGeometry.stack.contentOffsetY +
-					index * (boardGeometry.note.height + boardGeometry.stack.gap),
-				width: section.width - boardGeometry.stack.insetX * 2
+						boardGeometry.stack.contentOffsetY +
+						index * (boardGeometry.note.height + boardGeometry.stack.gap),
+					-workspacePolicy.coordinate.maxAbsoluteValue,
+					workspacePolicy.coordinate.maxAbsoluteValue
+				),
+				width: clamp(
+					section.width - boardGeometry.stack.insetX * 2,
+					1,
+					workspacePolicy.section.maxDimension
+				)
 			});
 			continue;
 		}
 
 		notePositions.set(note.id, {
-			x: note.x,
-			y: note.y,
+			x: clamp(
+				note.x,
+				-workspacePolicy.coordinate.maxAbsoluteValue,
+				workspacePolicy.coordinate.maxAbsoluteValue
+			),
+			y: clamp(
+				note.y,
+				-workspacePolicy.coordinate.maxAbsoluteValue,
+				workspacePolicy.coordinate.maxAbsoluteValue
+			),
 			width: boardGeometry.note.width
 		});
 	}
@@ -100,8 +123,16 @@ export function toggleSectionLayout(board: Board, section: BoardSection): void {
 		for (const note of projection.notesBySection.get(section.id) ?? []) {
 			const position = projection.notePositions.get(note.id);
 			if (!position) continue;
-			note.x = position.x;
-			note.y = position.y;
+			note.x = clamp(
+				position.x,
+				-workspacePolicy.coordinate.maxAbsoluteValue,
+				workspacePolicy.coordinate.maxAbsoluteValue
+			);
+			note.y = clamp(
+				position.y,
+				-workspacePolicy.coordinate.maxAbsoluteValue,
+				workspacePolicy.coordinate.maxAbsoluteValue
+			);
 		}
 		section.layout = 'freeform';
 		return;
@@ -116,8 +147,16 @@ export function deleteSection(board: Board, section: BoardSection): void {
 	for (const note of projection.notesBySection.get(section.id) ?? []) {
 		const position = projection.notePositions.get(note.id);
 		if (!position) continue;
-		note.x = position.x;
-		note.y = position.y;
+		note.x = clamp(
+			position.x,
+			-workspacePolicy.coordinate.maxAbsoluteValue,
+			workspacePolicy.coordinate.maxAbsoluteValue
+		);
+		note.y = clamp(
+			position.y,
+			-workspacePolicy.coordinate.maxAbsoluteValue,
+			workspacePolicy.coordinate.maxAbsoluteValue
+		);
 		note.sectionId = undefined;
 	}
 
@@ -157,7 +196,20 @@ export function reorderStackNote(
 export function fitViewport(board: Board, bounds: { width: number; height: number }): Viewport {
 	const projection = projectBoard(board);
 	const items: Rectangle[] = [
-		...board.sections,
+		...board.sections.map((section) => ({
+			x: clamp(
+				section.x,
+				-workspacePolicy.coordinate.maxAbsoluteValue,
+				workspacePolicy.coordinate.maxAbsoluteValue
+			),
+			y: clamp(
+				section.y,
+				-workspacePolicy.coordinate.maxAbsoluteValue,
+				workspacePolicy.coordinate.maxAbsoluteValue
+			),
+			width: clamp(section.width, 1, workspacePolicy.section.maxDimension),
+			height: clamp(section.height, 1, workspacePolicy.section.maxDimension)
+		})),
 		...board.notes.map((note) => ({
 			...(projection.notePositions.get(note.id) ?? {
 				x: note.x,
@@ -185,7 +237,15 @@ export function fitViewport(board: Board, bounds: { width: number; height: numbe
 
 	return {
 		scale,
-		x: bounds.width / 2 - ((minX + maxX) / 2) * scale,
-		y: bounds.height / 2 - ((minY + maxY) / 2) * scale
+		x: clamp(
+			bounds.width / 2 - ((minX + maxX) / 2) * scale,
+			-workspacePolicy.viewport.maxAbsoluteOffset,
+			workspacePolicy.viewport.maxAbsoluteOffset
+		),
+		y: clamp(
+			bounds.height / 2 - ((minY + maxY) / 2) * scale,
+			-workspacePolicy.viewport.maxAbsoluteOffset,
+			workspacePolicy.viewport.maxAbsoluteOffset
+		)
 	};
 }

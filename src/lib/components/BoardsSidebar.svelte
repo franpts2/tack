@@ -374,23 +374,23 @@
 	}
 
 	.board-swatch.butter {
-		background: #ffefaa;
+		background: var(--note-butter);
 	}
 
 	.board-swatch.blush {
-		background: #ffd9dc;
+		background: var(--note-blush);
 	}
 
 	.board-swatch.mint {
-		background: #d9eed8;
+		background: var(--note-mint);
 	}
 
 	.board-swatch.lilac {
-		background: #e7dcf6;
+		background: var(--note-lilac);
 	}
 
 	.board-swatch.sky {
-		background: #d9eafa;
+		background: var(--note-sky);
 	}
 
 	.board-copy {

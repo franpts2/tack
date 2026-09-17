@@ -1,8 +1,9 @@
 import { dev } from '$app/environment';
-import { isPersistedWorkspaceState, type WorkspaceState } from '$lib/board';
+import type { WorkspaceState } from '$lib/board';
 import { createInitialWorkspace, normalizeWorkspace } from '$lib/initial-workspace';
 import { developmentUserId } from '$lib/server/auth';
 import { workspaceApi } from '$lib/workspace-contract';
+import { isPersistedWorkspaceState } from '$lib/workspace-schema';
 
 interface WorkspaceRow {
 	state_json: string;

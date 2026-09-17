@@ -1,9 +1,9 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { isWorkspaceState } from '$lib/board';
 import { protectedBoardId } from '$lib/initial-workspace';
 import { loadWorkspace, saveWorkspace } from '$lib/server/workspace';
 import { workspaceApi } from '$lib/workspace-contract';
+import { isWorkspaceState } from '$lib/workspace-schema';
 import { PUT } from '../src/routes/api/workspace/+server';
 import { platform, seedUser } from './helpers';
 
@@ -67,6 +67,7 @@ describe('D1 workspaces', () => {
 
 	it('rejects account changes, invalid payloads, and oversized payloads', async () => {
 		const { id } = await seedUser();
+		const initial = await loadWorkspace(platform, id);
 
 		const accountChanged = await PUT({
 			locals: { userId: id, username: 'test-user' },
@@ -81,6 +82,40 @@ describe('D1 workspaces', () => {
 
 		const invalid = await putWorkspace(id, '{');
 		expect(invalid.status).toBe(400);
+
+		const invalidMediaType = await putWorkspace(
+			id,
+			JSON.stringify({ workspace: initial.workspace, revision: initial.revision }),
+			{ 'content-type': 'application/json-malformed' }
+		);
+		expect(invalidMediaType.status).toBe(400);
+
+		const unknownProperty = await putWorkspace(
+			id,
+			JSON.stringify({ workspace: initial.workspace, revision: initial.revision, extra: true })
+		);
+		expect(unknownProperty.status).toBe(400);
+
+		const boardsWithoutProtected = Array.from({ length: 100 }, (_, index) => ({
+			id: `board-${index}`,
+			title: `Board ${index}`,
+			accent: 'mint',
+			viewport: { x: 0, y: 0, scale: 1 },
+			sections: [],
+			notes: []
+		}));
+		const missingProtectedBoard = await putWorkspace(
+			id,
+			JSON.stringify({
+				workspace: {
+					version: 1,
+					activeBoardId: boardsWithoutProtected.at(-1)?.id,
+					boards: boardsWithoutProtected
+				},
+				revision: initial.revision
+			})
+		);
+		expect(missingProtectedBoard.status).toBe(400);
 
 		const oversized = await putWorkspace(id, 'x'.repeat(1_000_001));
 		expect(oversized.status).toBe(413);
@@ -115,5 +150,39 @@ describe('D1 workspaces', () => {
 		await expect(advanced.json()).resolves.toEqual({ revision: 3 });
 		const oldReplay = await putWorkspace(id, body);
 		expect(oldReplay.status).toBe(409);
+	});
+
+	it('round-trips version 1 content near the request-size boundary without truncation', async () => {
+		const { id } = await seedUser();
+		await loadWorkspace(platform, id);
+		const notes = Array.from({ length: 20_001 }, (_, index) => ({
+			id: index.toString(36),
+			text: '',
+			color: 'mint' as const,
+			x: 0,
+			y: 0
+		}));
+		const workspace = {
+			version: 1 as const,
+			activeBoardId: protectedBoardId,
+			boards: [
+				{
+					id: protectedBoardId,
+					title: '',
+					accent: 'mint' as const,
+					protected: true,
+					viewport: { x: 0, y: 0, scale: 1 },
+					sections: [],
+					notes
+				}
+			]
+		};
+		const body = JSON.stringify({ workspace, revision: 1 });
+		expect(new TextEncoder().encode(body).byteLength).toBeLessThan(workspaceApi.maxRequestBytes);
+
+		const saved = await putWorkspace(id, body);
+		expect(saved.status).toBe(200);
+		const loaded = await loadWorkspace(platform, id);
+		expect(loaded.workspace.boards[0].notes).toHaveLength(notes.length);
 	});
 });

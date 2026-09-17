@@ -8,17 +8,14 @@ import {
 	reorderStackNote,
 	toggleSectionLayout
 } from '$lib/board-layout';
-import {
-	isPersistedWorkspaceState,
-	isWorkspaceState,
-	type Board,
-	type WorkspaceState
-} from '$lib/board';
+import { type Board, type WorkspaceState } from '$lib/board';
 import {
 	createInitialWorkspace,
 	normalizeWorkspace,
 	protectedBoardId
 } from '$lib/initial-workspace';
+import { isPersistedWorkspaceState, isWorkspaceState } from '$lib/workspace-schema';
+import { workspacePolicy } from '$lib/workspace-policy';
 
 function createBoard(): Board {
 	return {
@@ -62,6 +59,8 @@ describe('workspace domain', () => {
 
 	it('rejects duplicate identities and dangling section references', () => {
 		const board = createBoard();
+		board.id = protectedBoardId;
+		board.protected = true;
 		const workspace: WorkspaceState = { version: 1, activeBoardId: board.id, boards: [board] };
 		expect(isWorkspaceState(workspace)).toBe(true);
 
@@ -94,6 +93,66 @@ describe('workspace domain', () => {
 		expect(
 			normalized.boards.find((candidate) => candidate.id === 'board')?.notes[1].sectionId
 		).toBeUndefined();
+	});
+
+	it('rejects workspaces outside the documented boundary', () => {
+		const workspace = createInitialWorkspace();
+
+		const missingActiveBoard = structuredClone(workspace);
+		missingActiveBoard.activeBoardId = 'missing';
+		expect(isWorkspaceState(missingActiveBoard)).toBe(false);
+
+		const invalidSection = structuredClone(workspace);
+		invalidSection.boards[0].sections[0].width = 0;
+		expect(isWorkspaceState(invalidSection)).toBe(false);
+
+		const nonFiniteCoordinate = structuredClone(workspace);
+		nonFiniteCoordinate.boards[0].notes[0].x = Number.POSITIVE_INFINITY;
+		expect(isWorkspaceState(nonFiniteCoordinate)).toBe(false);
+
+		const unknownProperty = structuredClone(workspace) as WorkspaceState & { unexpected?: true };
+		unknownProperty.unexpected = true;
+		expect(isWorkspaceState(unknownProperty)).toBe(false);
+
+		const missingProtectedBoard = structuredClone(workspace);
+		missingProtectedBoard.boards = missingProtectedBoard.boards.filter(
+			(board) => board.id !== protectedBoardId
+		);
+		missingProtectedBoard.activeBoardId = missingProtectedBoard.boards[0].id;
+		expect(isWorkspaceState(missingProtectedBoard)).toBe(false);
+	});
+
+	it('preserves legacy values and strips unknown properties during normalization', () => {
+		const legacy = createInitialWorkspace();
+		legacy.boards[0].viewport.scale = 0.001;
+		legacy.boards[0].sections[0].width = 1;
+		legacy.boards[0].notes[0].x = workspacePolicy.coordinate.maxAbsoluteValue * 2;
+		const legacyNote = legacy.boards[0]
+			.notes[0] as (typeof legacy.boards)[number]['notes'][number] & {
+			unexpected?: true;
+		};
+		legacyNote.unexpected = true;
+
+		expect(isPersistedWorkspaceState(legacy)).toBe(true);
+		const normalized = normalizeWorkspace(legacy);
+		expect(isWorkspaceState(normalized)).toBe(true);
+		expect(normalized.boards[0].viewport.scale).toBe(0.001);
+		expect(normalized.boards[0].sections[0].width).toBe(1);
+		expect(normalized.boards[0].notes[0].x).toBe(workspacePolicy.coordinate.maxAbsoluteValue * 2);
+		expect(normalized.boards[0].notes[0]).not.toHaveProperty('unexpected');
+	});
+
+	it('preserves legacy content while repairing its identities', () => {
+		const legacy = createInitialWorkspace();
+		const template = legacy.boards[0].notes[0];
+		legacy.boards[0].notes = Array.from({ length: 2_001 }, (_, index) => ({
+			...template,
+			id: `legacy-note-${index}`
+		}));
+
+		const normalized = normalizeWorkspace(legacy);
+		expect(normalized.boards[0].notes).toHaveLength(2_001);
+		expect(isWorkspaceState(normalized)).toBe(true);
 	});
 });
 
@@ -136,5 +195,25 @@ describe('board layout', () => {
 		board.sections = [];
 		board.notes = [];
 		expect(fitViewport(board, { width: 800, height: 600 })).toEqual(boardGeometry.viewport.default);
+	});
+
+	it('keeps materialized stack notes inside coordinate bounds', () => {
+		const toggledBoard = createBoard();
+		toggledBoard.sections[0].x = workspacePolicy.coordinate.maxAbsoluteValue;
+		toggledBoard.sections[0].y = workspacePolicy.coordinate.maxAbsoluteValue;
+		toggleSectionLayout(toggledBoard, toggledBoard.sections[0]);
+		expect(toggledBoard.notes[0]).toMatchObject({
+			x: workspacePolicy.coordinate.maxAbsoluteValue,
+			y: workspacePolicy.coordinate.maxAbsoluteValue
+		});
+
+		const deletedBoard = createBoard();
+		deletedBoard.sections[0].x = workspacePolicy.coordinate.maxAbsoluteValue;
+		deletedBoard.sections[0].y = workspacePolicy.coordinate.maxAbsoluteValue;
+		deleteSection(deletedBoard, deletedBoard.sections[0]);
+		expect(deletedBoard.notes[0]).toMatchObject({
+			x: workspacePolicy.coordinate.maxAbsoluteValue,
+			y: workspacePolicy.coordinate.maxAbsoluteValue
+		});
 	});
 });

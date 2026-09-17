@@ -6,6 +6,19 @@
 	--color-canvas: #f8f9f6;
 }
 
+:root {
+	--ink: #252722;
+	--line: #e5e8e1;
+	--muted: #686e64;
+	--panel: rgba(255, 255, 255, 0.92);
+	--soft-shadow: 0 12px 32px rgba(45, 50, 39, 0.09);
+	--note-butter: #ffefaa;
+	--note-blush: #ffd9dc;
+	--note-mint: #d9eed8;
+	--note-lilac: #e7dcf6;
+	--note-sky: #d9eafa;
+}
+
 @layer base {
 	* {
 		box-sizing: border-box;

@@ -1,6 +1,7 @@
 import type { Board, WorkspaceState } from './board';
+import { protectedBoardId } from './workspace-policy';
 
-export const protectedBoardId = 'mr-division';
+export { protectedBoardId } from './workspace-policy';
 
 const mrDivision: Board = {
 	id: protectedBoardId,
@@ -297,31 +298,66 @@ function uniqueId(id: string, fallback: string, usedIds: Set<string>): string {
 }
 
 export function normalizeWorkspace(workspace: WorkspaceState): WorkspaceState {
-	const boards = structuredClone(workspace.boards);
+	const submittedProtectedBoard = workspace.boards.find((board) => board.id === protectedBoardId);
+	const remainingBoards = workspace.boards.filter((board) => board !== submittedProtectedBoard);
+	const sourceBoards = [
+		...(submittedProtectedBoard ? [submittedProtectedBoard] : []),
+		...remainingBoards
+	];
+	const boards: Board[] = [];
 	const boardIds = new Set<string>();
 	const firstBoardId = new Map<string, string>();
-	for (const board of boards) {
-		const originalBoardId = board.id;
-		board.id = uniqueId(originalBoardId, 'board', boardIds);
-		if (!firstBoardId.has(originalBoardId)) firstBoardId.set(originalBoardId, board.id);
+	for (const sourceBoard of sourceBoards) {
+		const originalBoardId = sourceBoard.id;
+		const boardId = uniqueId(originalBoardId, 'board', boardIds);
+		if (!firstBoardId.has(originalBoardId)) firstBoardId.set(originalBoardId, boardId);
 
 		const sectionIds = new Set<string>();
 		const firstSectionId = new Map<string, string>();
-		for (const section of board.sections) {
-			const originalSectionId = section.id;
-			section.id = uniqueId(originalSectionId, 'section', sectionIds);
+		const sections = sourceBoard.sections.map((sourceSection) => {
+			const originalSectionId = sourceSection.id;
+			const sectionId = uniqueId(originalSectionId, 'section', sectionIds);
 			if (!firstSectionId.has(originalSectionId)) {
-				firstSectionId.set(originalSectionId, section.id);
+				firstSectionId.set(originalSectionId, sectionId);
 			}
-		}
+			return {
+				id: sectionId,
+				title: sourceSection.title,
+				layout: sourceSection.layout,
+				x: sourceSection.x,
+				y: sourceSection.y,
+				width: sourceSection.width,
+				height: sourceSection.height
+			};
+		});
 
 		const noteIds = new Set<string>();
-		for (const note of board.notes) {
-			note.id = uniqueId(note.id, 'note', noteIds);
-			if (note.sectionId !== undefined) {
-				note.sectionId = firstSectionId.get(note.sectionId);
-			}
-		}
+		const notes = sourceBoard.notes.map((sourceNote) => {
+			const sectionId =
+				sourceNote.sectionId === undefined ? undefined : firstSectionId.get(sourceNote.sectionId);
+			return {
+				id: uniqueId(sourceNote.id, 'note', noteIds),
+				text: sourceNote.text,
+				color: sourceNote.color,
+				x: sourceNote.x,
+				y: sourceNote.y,
+				...(sectionId ? { sectionId } : {})
+			};
+		});
+
+		boards.push({
+			id: boardId,
+			title: sourceBoard.title,
+			accent: sourceBoard.accent,
+			...(boardId === protectedBoardId ? { protected: true } : {}),
+			viewport: {
+				x: sourceBoard.viewport.x,
+				y: sourceBoard.viewport.y,
+				scale: sourceBoard.viewport.scale
+			},
+			sections,
+			notes
+		});
 	}
 
 	let protectedBoard = boards.find((board) => board.id === protectedBoardId);

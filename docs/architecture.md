@@ -70,7 +70,9 @@ local setup does not require a database.
 
 ## Verification
 
-`npm run verify` runs tests, generated-type drift checks, Svelte type checks, formatting, ESLint,
-and a production build. Pull requests run the same command in GitHub Actions. Current tests cover
-domain behavior, the synchronization state machine, D1 persistence, authentication, and route
-failure paths; browser-level canvas coverage remains the next useful test boundary.
+`npm run verify` runs unit, integration, and Playwright browser tests followed by generated-type
+drift checks, Svelte type checks, formatting, ESLint, and a production build. Pull requests run the
+same command in GitHub Actions. Browser coverage exercises authentication, the core board-content
+lifecycle, drag and resize interactions, persistence after reload, and responsive mobile controls
+in development mode. Cloudflare pool integration tests separately cover D1-backed persistence and
+authentication behavior.

@@ -1,112 +1,129 @@
-# Tack
+# Tack - Spatial Notes Workspace
 
-A private spatial board for organizing thoughts with sticky notes and flexible sections.
+[![CI and deploy](https://github.com/franpts2/tack/actions/workflows/deploy.yml/badge.svg)](https://github.com/franpts2/tack/actions/workflows/deploy.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-## Stack
+<div align="left">
+    <img src="https://img.shields.io/badge/Svelte-FF3E00?style=for-the-badge&logo=svelte&logoColor=white" alt="Svelte"/>
+    <img src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript"/>
+    <img src="https://img.shields.io/badge/Cloudflare-F38020?style=for-the-badge&logo=cloudflare&logoColor=white" alt="Cloudflare"/>
+    <img src="https://img.shields.io/badge/Tailwind_CSS-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white" alt="Tailwind CSS"/>
+</div>
 
-- SvelteKit 2 and Svelte 5 with TypeScript
+## About
+
+Tack is a private spatial workspace for arranging sticky notes across multiple boards. Notes can sit freely on an infinite canvas or live inside flexible sections, while revision-aware autosave keeps each account's workspace synchronized with D1.
+
+[Open the deployed application](https://tack.franciscaportugal2005.workers.dev)
+
+## Key Features
+
+- Username/password authentication with hardened password and session storage
+- Multiple boards with create, rename, select, and delete controls
+- Editable, colored sticky notes with drag-and-drop organization
+- Freeform and stacked sections with editable titles and resizing
+- Canvas pan, zoom, keyboard controls, and fit-to-content
+- Debounced autosave with optimistic revisions, retries, and conflict detection
+- Responsive mobile navigation and workspace controls
+- Interactive account-management CLI for local and remote D1
+
+Tack is intentionally private and single-user-per-workspace. It does not implement public boards, sharing, collaboration, or attachments.
+
+## Technical Implementation
+
+- SvelteKit 2, Svelte 5, TypeScript, and Tailwind CSS 4
 - Cloudflare Workers and D1
-- Tailwind CSS, ESLint, and Prettier
-- Vitest with the Cloudflare Workers test pool
+- Web Crypto authentication
+- Vitest, Cloudflare Workers test pool, and Playwright
 
-See [`docs/architecture.md`](docs/architecture.md) for the request flow, module boundaries, data
-model, and deliberate scale limits.
+See [docs/architecture.md](docs/architecture.md) for request flow, module boundaries, persistence, and deliberate scale limits.
 
-## Requirements
+## Setup
+
+### Prerequisites
 
 - Node.js 24
 - npm 11
-- A Cloudflare account and Wrangler login for D1 or deployment work
+- A Cloudflare account only for remote D1 or deployment work
 
-The supported versions are enforced by `package.json` and `.npmrc`.
-
-## Development
-
-Install the locked dependencies and start the development server:
-
-```sh
+```bash
 npm ci
 npm run dev
 ```
 
-The local fallback account is:
+The development-only fallback account uses in-memory storage and resets with the server:
 
 ```text
 Username: janedoe
 Password: Tack-Janedoe-Dev-2026!
 ```
 
-Its workspace is held in process memory and resets when the development server restarts. The
-fallback account and password are disabled in production.
+To use local D1 instead:
 
-To exercise D1 locally, apply the migrations first:
-
-```sh
+```bash
 npx wrangler d1 migrations apply tack-db --local
+npm run user:create -- johndoe --local
 ```
 
 ## Commands
 
-| Command           | Purpose                                                   |
-| ----------------- | --------------------------------------------------------- |
-| `npm run dev`     | Start the local Vite server                               |
-| `npm run preview` | Build and run the generated Worker locally                |
-| `npm test`        | Run domain, synchronization, authentication, and D1 tests |
-| `npm run check`   | Verify generated Worker types and run Svelte type checks  |
-| `npm run lint`    | Check formatting and lint rules                           |
-| `npm run build`   | Verify generated types and build the Worker               |
-| `npm run verify`  | Run the complete pre-merge verification suite             |
-| `npm run gen`     | Regenerate committed Worker binding types                 |
+| Command            | Purpose                                                   |
+| ------------------ | --------------------------------------------------------- |
+| `npm run dev`      | Start the local application                               |
+| `npm test`         | Run domain, synchronization, authentication, and D1 tests |
+| `npm run test:e2e` | Run browser tests                                         |
+| `npm run check`    | Check generated types and Svelte code                     |
+| `npm run lint`     | Check formatting and lint rules                           |
+| `npm run build`    | Build the Cloudflare Worker                               |
+| `npm run verify`   | Run the complete pre-merge suite                          |
+| `npm run gen`      | Regenerate committed Worker binding types                 |
 
-Run `npm run format` to apply the repository formatting rules. After changing bindings in
-`wrangler.jsonc`, run `npm run gen` and commit the generated type changes.
+Install Chromium once before browser verification:
+
+```bash
+npx playwright install chromium
+```
 
 ## Account Management
 
-Apply migrations before managing accounts in a new environment:
+Every command requires an explicit `--local` or `--remote` target:
 
-```sh
-npx wrangler d1 migrations apply tack-db --local
-npx wrangler d1 migrations apply tack-db --remote
-```
-
-Create an account with a hidden password prompt:
-
-```sh
+```bash
 npm run user:create -- johndoe --remote
-```
-
-Rotate a password or revoke all active sessions:
-
-```sh
 npm run user:password -- johndoe --remote
 npm run user:revoke -- johndoe --remote
 ```
 
-Every account command requires an explicit `--local` or `--remote` target. Remote changes show the
-target account and database and require typed confirmation. Password changes revoke all active
-sessions.
+Remote commands display the target and require confirmation. Password changes revoke every active session.
+
+## Project Structure
+
+```text
+src/lib/board.ts                 Workspace domain model
+src/lib/board-layout.ts          Geometry and section behavior
+src/lib/client/                  Autosave and API transport
+src/lib/server/                  Authentication and D1 persistence
+src/lib/components/              Board and workspace UI
+src/routes/                      Pages and API handlers
+migrations/                      D1 schema
+scripts/                         Type generation and account management
+test/                            Unit, integration, and browser tests
+```
 
 ## Deployment
 
-Pull requests run `npm run verify`. Changes pushed to `main` are verified again, then pending D1
-migrations are applied and the Worker is deployed. Configure these GitHub Actions secrets:
+GitHub Actions verifies pull requests and deploys `main`. Configure `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, or deploy manually:
 
-- `CLOUDFLARE_API_TOKEN` with Workers Scripts Write and D1 Write permissions
-- `CLOUDFLARE_ACCOUNT_ID` for the deployment account
-
-To deploy manually:
-
-```sh
+```bash
 npx wrangler login
 npx wrangler d1 migrations apply tack-db --remote
 npm run deploy
 ```
 
-Database migrations must remain backward compatible with the currently deployed Worker because a
-migration can succeed before a deployment fails.
-
 ## Contributing
 
-Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before changing domain boundaries, persistence, or
-authentication. Report security concerns according to [`SECURITY.md`](SECURITY.md).
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing domain boundaries, persistence, or authentication. Report vulnerabilities according to [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)

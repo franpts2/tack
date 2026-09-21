@@ -14,6 +14,7 @@
 		"deploy": "npm run build && wrangler deploy",
 		"preview": "npm run build && wrangler dev .svelte-kit/cloudflare/_worker.js --port 4173",
 		"test": "vitest run",
+		"test:e2e": "playwright test",
 		"prepare": "svelte-kit sync",
 		"check": "npm run gen:check && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
@@ -21,7 +22,7 @@
 		"format": "prettier --write .",
 		"gen": "node scripts/generate-worker-types.mjs",
 		"gen:check": "node scripts/generate-worker-types.mjs --check",
-		"verify": "npm test && npm run check && npm run lint && npm run build",
+		"verify": "npm test && npm run test:e2e && npm run check && npm run lint && npm run build",
 		"user:create": "node scripts/manage-user.mjs create",
 		"user:password": "node scripts/manage-user.mjs password",
 		"user:revoke": "node scripts/manage-user.mjs revoke"
@@ -29,6 +30,7 @@
 	"devDependencies": {
 		"@cloudflare/vitest-plugin": "^1.1.10",
 		"@eslint/js": "^10.0.1",
+		"@playwright/test": "^1.63.0",
 		"@sveltejs/adapter-cloudflare": "^7.2.8",
 		"@sveltejs/kit": "^2.63.0",
 		"@sveltejs/vite-plugin-svelte": "^7.1.2",

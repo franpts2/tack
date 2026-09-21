@@ -1,0 +1,29 @@
+README.md
+  s_4740ef53eaf695::t_78b209f20cd6bd 1,3-4,6-11,13,15,17,19-37,39,41,43,45-49,54,61,63,65,70-85,89,91,97,99,101-111,113,115,117,125-129
+package-lock.json
+  s_b6647ac60d00d1::t_ee3c25c0c6f369 13,35-38,1477-1492,4261-4289
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "eeccf07d255e73772bbfe758949061efdd5ce4d6",
+  "prompts": {},
+  "sessions": {
+    "s_4740ef53eaf695": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_f3c8eb8f1ffel8uQ091FCPKnIq",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "francisca <francisca@cloudflare.com>"
+    },
+    "s_b6647ac60d00d1": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_f5160cc61ffeF0inyTVAX0IrJZ",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "francisca <francisca@cloudflare.com>"
+    }
+  }
+}

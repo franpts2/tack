@@ -1,0 +1,23 @@
+src/lib/components/Icon.svelte
+  s_334610f4491e52::t_3fb4f5e90c7743 2,5,7,12-13,17,41,48-49,52-53,64-68,81-85
+src/lib/components/board/BoardCanvas.svelte
+  s_334610f4491e52::t_0b0f432e6332ef 2-4,38-41,46-54,58-62,64-66,78-94,96-98,105-107
+src/lib/components/board/BoardSection.svelte
+  s_334610f4491e52::t_650a7e7586ce8c 2,12-13,16-21,24-35,37-38,40-42,46-50,53-55,66-71,73-74,76-81,92-94,105-108,111-113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "0f6a0d153485830c1f5cf7e2b81dc589bbd8ff20",
+  "prompts": {},
+  "sessions": {
+    "s_334610f4491e52": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_f3269c07effehst5YkAeTCDieX",
+        "model": "claude-opus-5"
+      },
+      "human_author": "francisca <francisca@cloudflare.com>"
+    }
+  }
+}

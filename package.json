@@ -52,5 +52,8 @@
 		"vite": "^8.0.16",
 		"vitest": "^4.1.11",
 		"wrangler": "^4.97.0"
+	},
+	"dependencies": {
+		"motion": "^13.4.1"
 	}
 }

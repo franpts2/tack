@@ -1,0 +1,19 @@
+src/lib/motion/actions.ts
+  s_54cdcc49ee056b::t_fd5ca184594576 1-162
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "7cdbcdf7414211942ed94d368ac851f8ed221e4a",
+  "prompts": {},
+  "sessions": {
+    "s_54cdcc49ee056b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_f35d73169ffePltp9CD20qLQWV",
+        "model": "claude-opus-5"
+      },
+      "human_author": "francisca <francisca@cloudflare.com>"
+    }
+  }
+}

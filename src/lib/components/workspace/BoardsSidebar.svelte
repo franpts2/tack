@@ -1,7 +1,12 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import type { Board } from '$lib/board';
-	import Icon from '../Icon.svelte';
+	import type { Board, NoteColor } from '$lib/board';
+	import { springCurve, springs } from '$lib/motion';
+	import { trapFocus } from '$lib/motion/actions';
+	import { dissolve } from '$lib/motion/transitions';
+	import { theme, type ThemePreference } from '$lib/theme.svelte';
+	import Icon, { type IconName } from '../Icon.svelte';
 
 	interface Props {
 		boards: Board[];
@@ -30,72 +35,192 @@
 		onEdit,
 		onDelete
 	}: Props = $props();
+
+	// The drawer is toggled by a button, never dragged, so a CSS transition on
+	// a spring-derived curve is the right trade: same motion, no main-thread
+	// work, and still interruptible because transitions resume from the
+	// current computed value.
+	const drawer = springCurve(springs.sheet);
+
+	const swatch: Record<NoteColor, string> = {
+		butter: 'bg-butter text-butter-ink',
+		blush: 'bg-blush text-blush-ink',
+		mint: 'bg-mint text-mint-ink',
+		lilac: 'bg-lilac text-lilac-ink',
+		sky: 'bg-sky text-sky-ink'
+	};
+
+	const appearances: Array<{ value: ThemePreference; label: string; icon: IconName }> = [
+		{ value: 'system', label: 'Match system appearance', icon: 'monitor' },
+		{ value: 'light', label: 'Light appearance', icon: 'sun' },
+		{ value: 'dark', label: 'Dark appearance', icon: 'moon' }
+	];
+
+	onMount(() => theme.load());
+
+	// Kept free of hover colours. Tailwind resolves conflicting utilities by
+	// stylesheet order, not by the order they appear in the class attribute,
+	// so a shared base that sets `hover:bg-*` cannot be reliably overridden
+	// by a caller that sets a different one.
+	const rowButton =
+		'focus-ring press grid size-7 cursor-pointer place-items-center rounded-sm ' +
+		'text-ink-2 transition-colors duration-150';
+	const rowButtonNeutral = `${rowButton} hover:bg-ink/8 hover:text-ink`;
 </script>
 
 {#if open}
-	<button class="sidebar-scrim" aria-label="Close boards" onclick={onClose}></button>
+	<button
+		class="fixed inset-0 z-(--z-scrim) bg-scrim backdrop-blur-[2px] shelf:hidden"
+		aria-label="Close boards"
+		onclick={onClose}
+		transition:dissolve={{ duration: drawer.duration * 0.6 }}
+	></button>
 {/if}
 
-<aside class:open class:collapsed class="sidebar" aria-label="Boards sidebar">
-	<div class="brand-row">
-		<a class="brand" href={resolve('/')} aria-label="Tack home">
-			<span class="brand-mark"><span></span></span>
+<aside
+	class={[
+		'sidebar z-(--z-sidebar) flex w-[264px] flex-none flex-col overflow-hidden',
+		'border-r border-line bg-surface px-3.5 pt-5 pb-3.5',
+		// Below the shelf breakpoint the sidebar detaches into a drawer.
+		'fixed inset-y-0 left-0 shadow-overlay',
+		'shelf:relative shelf:inset-auto shelf:shadow-none',
+		collapsed ? 'shelf:w-0 shelf:border-transparent shelf:px-0' : 'shelf:w-[236px]'
+	]}
+	style:--drawer-ease={drawer.easing}
+	style:--drawer-duration="{Math.round(drawer.duration)}ms"
+	data-state={open ? 'open' : 'closed'}
+	data-collapsed={collapsed}
+	aria-label="Boards sidebar"
+	use:trapFocus={{ active: open, onEscape: onClose }}
+>
+	<div class="flex items-center justify-between px-2">
+		<a
+			class="flex items-center gap-2.5 rounded-sm text-xl font-bold tracking-[-0.04em] text-ink
+				no-underline focus-ring"
+			href={resolve('/')}
+			aria-label="Tack home"
+		>
+			<span
+				class="grid size-[27px] -rotate-6 place-items-center rounded-[9px_9px_11px_9px]
+					border border-brand-ink bg-brand-note shadow-[2px_2px_0_var(--c-brand-ink)]"
+			>
+				<span
+					class="size-[5px] rounded-full bg-brand-ink shadow-[5px_5px_0_-1px_var(--c-brand-ink)]"
+				></span>
+			</span>
 			<span>Tack</span>
 		</a>
+
 		<button
-			class="desktop-collapse"
+			class="hidden size-[30px] flex-none press cursor-pointer place-items-center rounded-sm
+				border border-line bg-surface text-ink-2 focus-ring transition-colors duration-150
+				hover:border-line-strong hover:bg-surface-2 hover:text-ink shelf:grid"
 			aria-label="Collapse boards sidebar"
 			title="Collapse sidebar"
 			onclick={onCollapse}
 		>
 			<Icon name="panel-left" size={16} />
 		</button>
-		<button class="mobile-close" aria-label="Close boards" onclick={onClose}>
+		<button
+			class="{rowButton} hover:bg-surface-2 hover:text-ink shelf:hidden"
+			aria-label="Close boards"
+			onclick={onClose}
+		>
 			<Icon name="close" size={17} />
 		</button>
 	</div>
 
-	<div class="workspace-card">
-		<div class="avatar">{username.slice(0, 2).toUpperCase()}</div>
-		<div>
-			<strong>My workspace</strong>
-			<span>@{username}</span>
+	<div
+		class="mx-1 mt-7 mb-5 flex items-center gap-2.5 rounded-lg border border-line bg-surface-2/60
+			p-2.5 shadow-raised"
+	>
+		<div
+			class="grid size-[34px] flex-none place-items-center rounded-md bg-mint text-2xs font-bold
+				text-mint-ink"
+		>
+			{username.slice(0, 2).toUpperCase()}
+		</div>
+		<div class="flex min-w-0 flex-col">
+			<strong class="truncate text-xs font-semibold">My workspace</strong>
+			<span class="truncate text-2xs text-ink-2">@{username}</span>
 		</div>
 	</div>
 
-	<div class="board-heading">
+	<div
+		class="flex items-center justify-between pt-0 pr-2 pb-[7px] pl-2.5 text-2xs font-bold
+			tracking-[0.11em] text-ink-2 uppercase"
+	>
 		<span>Boards</span>
-		<button aria-label="Create board" title="Create board" onclick={onCreate}>
+		<button
+			class={rowButtonNeutral}
+			aria-label="Create board"
+			title="Create board"
+			onclick={onCreate}
+		>
 			<Icon name="add" size={16} />
 		</button>
 	</div>
 
-	<nav class="board-list" aria-label="Your boards">
+	<nav
+		class="flex min-h-0 flex-1 flex-col gap-[3px] overflow-auto scroll-edge"
+		aria-label="Your boards"
+	>
 		{#each boards as board (board.id)}
-			<div class:active={board.id === activeBoardId} class="board-list-item">
+			<div
+				class={[
+					'group relative rounded-lg transition-colors duration-150',
+					board.id === activeBoardId ? 'bg-surface-3' : 'hover:bg-surface-2'
+				]}
+			>
 				<button
-					class="board-select"
+					class="flex w-full cursor-pointer items-center gap-2.5 rounded-lg py-2
+						pr-[60px] pl-2 text-left focus-ring-inset"
 					aria-current={board.id === activeBoardId ? 'page' : undefined}
 					onclick={() => onSelect(board.id)}
 				>
-					<span class="board-swatch {board.accent}">
+					<span
+						class="grid size-[34px] flex-none place-items-center rounded-sm border
+							border-black/8 dark:border-white/8 {swatch[board.accent]}"
+					>
 						<Icon name="board" size={16} strokeWidth={1.7} />
 					</span>
-					<span class="board-copy">
-						<strong>{board.title}</strong>
-						<small>{board.notes.length} {board.notes.length === 1 ? 'note' : 'notes'}</small>
+					<span class="board-copy flex min-w-0 flex-1 flex-col">
+						<strong class="truncate text-xs font-semibold">{board.title}</strong>
+						<small class="mt-[3px] text-2xs text-ink-2">
+							{board.notes.length}
+							{board.notes.length === 1 ? 'note' : 'notes'}
+						</small>
 					</span>
 				</button>
-				<div class="board-actions">
+
+				<!--
+					Hidden until the row is hovered, focused within, or active —
+					`focus-within` is what keeps these reachable by keyboard instead
+					of leaving two invisible tab stops on every board.
+				-->
+				<div
+					class={[
+						'absolute top-1/2 right-1.5 flex -translate-y-1/2 gap-px transition-opacity duration-150',
+						board.id === activeBoardId
+							? 'pointer-events-auto opacity-100'
+							: `pointer-events-none opacity-0
+								group-focus-within:pointer-events-auto group-focus-within:opacity-100
+								group-hover:pointer-events-auto group-hover:opacity-100`
+					]}
+				>
 					<button
-						aria-label={`Edit ${board.title}`}
+						class="{rowButton} hover:bg-surface/70 hover:text-ink"
+						aria-label="Edit {board.title}"
 						title="Edit board"
 						onclick={() => onEdit(board.id)}
 					>
 						<Icon name="edit" size={14} />
 					</button>
 					<button
-						aria-label={`Delete ${board.title}`}
+						class="{rowButton} hover:bg-danger-surface hover:text-danger
+							disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent
+							disabled:hover:text-ink-2"
+						aria-label="Delete {board.title}"
 						title={board.protected
 							? 'This recovered board is protected'
 							: boards.length === 1
@@ -111,392 +236,111 @@
 		{/each}
 	</nav>
 
-	<div class="sidebar-foot">
-		<div class="privacy-dot"></div>
-		<div class="privacy-copy">
-			<strong>{username}</strong>
-			<span>This workspace is private</span>
+	<div class="mt-2.5 flex-none border-t border-line pt-3">
+		<!--
+			Dark mode follows the OS by default. The override is here because
+			the OS cannot know whether this room is bright right now, and a
+			preference nobody can find is a preference nobody has.
+		-->
+		<div class="flex items-center gap-2 px-2 pb-3">
+			<span class="text-2xs text-ink-2">Appearance</span>
+			<div
+				class="ml-auto flex gap-0.5 rounded-sm border border-line bg-surface-2/60 p-0.5"
+				role="group"
+				aria-label="Appearance"
+			>
+				{#each appearances as option (option.value)}
+					<button
+						class={[
+							'grid size-[22px] cursor-pointer place-items-center rounded-xs focus-ring',
+							'transition-colors duration-150',
+							theme.preference === option.value
+								? 'bg-surface text-ink shadow-raised'
+								: 'text-ink-3 hover:text-ink'
+						]}
+						aria-label={option.label}
+						aria-pressed={theme.preference === option.value}
+						title={option.label}
+						onclick={() => theme.set(option.value)}
+					>
+						<Icon name={option.icon} size={13} />
+					</button>
+				{/each}
+			</div>
 		</div>
-		<form method="POST" action="/logout">
-			<button type="submit">Log out</button>
-		</form>
+
+		<div class="flex items-center gap-2.5 px-2">
+			<div
+				class="size-2.5 flex-none rounded-full border-2 border-surface bg-ok
+					shadow-[0_0_0_1px_var(--c-ok)]"
+			></div>
+			<!-- The username already sits on the workspace card above; repeating
+			     it here only crowded the row it shares with Log out. -->
+			<span class="min-w-0 flex-1 truncate text-2xs text-ink-2">Private workspace</span>
+			<form class="flex-none" method="POST" action="/logout">
+				<button
+					class="press cursor-pointer rounded-xs px-1.5 py-1 text-2xs whitespace-nowrap
+						text-ink-2 focus-ring transition-colors duration-150 hover:text-ink"
+					type="submit"
+				>
+					Log out
+				</button>
+			</form>
+		</div>
 	</div>
 </aside>
 
 <style>
-	button {
-		border: 0;
-		background: none;
-	}
-
+	/*
+	 * Utilities cannot express this: `visibility` has to stay on until the
+	 * slide-out finishes and then flip instantly, which needs a per-property
+	 * delay that differs by direction. Without it the drawer disappears on
+	 * frame one and the transition plays to an empty screen.
+	 *
+	 * The curve in --drawer-ease is a real spring, sampled into linear().
+	 */
 	.sidebar {
-		position: relative;
-		z-index: 30;
-		display: flex;
-		width: 236px;
-		flex: 0 0 236px;
-		flex-direction: column;
-		border-right: 1px solid var(--line);
-		background: #fbfcfa;
-		padding: 20px 14px 14px;
-		overflow: hidden;
+		visibility: hidden;
+		translate: -102% 0;
 		transition:
-			width 180ms ease,
-			flex-basis 180ms ease,
-			padding 180ms ease,
-			border-color 180ms ease;
+			translate var(--drawer-duration) var(--drawer-ease),
+			visibility 0s linear var(--drawer-duration);
 	}
 
-	.brand-row,
-	.brand,
-	.workspace-card,
-	.board-heading,
-	.board-select,
-	.sidebar-foot {
-		display: flex;
-		align-items: center;
+	.sidebar[data-state='open'] {
+		visibility: visible;
+		translate: 0 0;
+		transition:
+			translate var(--drawer-duration) var(--drawer-ease),
+			visibility 0s linear 0s;
 	}
 
-	.brand-row {
-		justify-content: space-between;
-		padding: 0 8px;
-	}
-
-	.brand {
-		gap: 9px;
-		color: #21231f;
-		font-size: 20px;
-		font-weight: 700;
-		letter-spacing: -0.04em;
-		text-decoration: none;
-	}
-
-	.brand-mark {
-		position: relative;
-		display: grid;
-		width: 27px;
-		height: 27px;
-		place-items: center;
-		transform: rotate(-7deg);
-		border: 1px solid #252722;
-		border-radius: 9px 9px 11px 9px;
-		background: #f7da75;
-		box-shadow: 2px 2px 0 #252722;
-	}
-
-	.brand-mark span {
-		width: 5px;
-		height: 5px;
-		border-radius: 50%;
-		background: #252722;
-		box-shadow: 5px 5px 0 -1px #252722;
-	}
-
-	.mobile-close {
-		display: none;
-	}
-
-	.desktop-collapse {
-		display: grid;
-		width: 30px;
-		height: 30px;
-		flex: 0 0 30px;
-		place-items: center;
-		border: 1px solid var(--line);
-		border-radius: 8px;
-		background: white;
-		color: #62685f;
-		cursor: pointer;
-	}
-
-	.desktop-collapse:hover {
-		border-color: #d9ddd4;
-		background: #f0f2ed;
-		color: #252722;
-	}
-
-	.workspace-card {
-		gap: 10px;
-		margin: 29px 4px 20px;
-		border: 1px solid var(--line);
-		border-radius: 12px;
-		background: white;
-		padding: 10px;
-		box-shadow: 0 3px 12px rgba(40, 44, 36, 0.035);
-	}
-
-	.avatar {
-		display: grid;
-		width: 34px;
-		height: 34px;
-		flex: 0 0 34px;
-		place-items: center;
-		border-radius: 10px;
-		background: #dfe9de;
-		color: #3f5441;
-		font-size: 11px;
-		font-weight: 750;
-	}
-
-	.workspace-card div:last-child,
-	.privacy-copy {
-		display: flex;
-		min-width: 0;
-		flex-direction: column;
-	}
-
-	.workspace-card strong,
-	.sidebar-foot strong {
-		font-size: 12px;
-		font-weight: 650;
-	}
-
-	.workspace-card span,
-	.sidebar-foot span {
-		margin-top: 2px;
-		color: var(--muted);
-		font-size: 10px;
-	}
-
-	.board-heading {
-		justify-content: space-between;
-		padding: 0 8px 7px 10px;
-		color: #62685f;
-		font-size: 10px;
-		font-weight: 700;
-		letter-spacing: 0.11em;
-		text-transform: uppercase;
-	}
-
-	.board-heading button {
-		display: grid;
-	}
-
-	.board-heading button,
-	.mobile-close {
-		width: 28px;
-		height: 28px;
-		place-items: center;
-		border-radius: 8px;
-		cursor: pointer;
-	}
-
-	.board-heading button:hover,
-	.mobile-close:hover {
-		background: #eef0eb;
-		color: #252722;
-	}
-
-	.board-list {
-		display: flex;
-		min-height: 0;
-		flex: 1;
-		flex-direction: column;
-		gap: 3px;
-		overflow: auto;
-	}
-
-	.board-list-item {
-		position: relative;
-		border-radius: 11px;
-		transition: background 140ms ease;
-	}
-
-	.board-select {
-		width: 100%;
-		gap: 10px;
-		border-radius: 11px;
-		padding: 8px 60px 8px 8px;
-		text-align: left;
-		cursor: pointer;
-	}
-
-	.board-list-item:hover {
-		background: #f0f2ed;
-	}
-
-	.board-list-item.active {
-		background: #ebece7;
-	}
-
-	.board-actions {
-		position: absolute;
-		top: 50%;
-		right: 5px;
-		display: flex;
-		gap: 1px;
-		transform: translateY(-50%);
-		opacity: 0;
-		transition: opacity 120ms ease;
-		pointer-events: none;
-	}
-
-	.board-list-item:hover .board-actions,
-	.board-list-item:focus-within .board-actions,
-	.board-list-item.active .board-actions {
-		opacity: 1;
-		pointer-events: auto;
-	}
-
-	.board-actions button {
-		display: grid;
-		width: 25px;
-		height: 28px;
-		place-items: center;
-		border-radius: 7px;
-		color: #686e64;
-		cursor: pointer;
-	}
-
-	.board-actions button:hover {
-		background: rgba(255, 255, 255, 0.72);
-		color: #282b26;
-	}
-
-	.board-actions button:last-child:hover {
-		color: #914d4d;
-	}
-
-	.board-actions button:disabled {
-		cursor: not-allowed;
-		opacity: 0.35;
-	}
-
-	.board-swatch {
-		display: grid;
-		width: 34px;
-		height: 34px;
-		flex: 0 0 34px;
-		place-items: center;
-		border: 1px solid rgba(52, 56, 48, 0.09);
-		border-radius: 9px;
-		color: rgba(38, 42, 34, 0.65);
-	}
-
-	.board-swatch.butter {
-		background: var(--note-butter);
-	}
-
-	.board-swatch.blush {
-		background: var(--note-blush);
-	}
-
-	.board-swatch.mint {
-		background: var(--note-mint);
-	}
-
-	.board-swatch.lilac {
-		background: var(--note-lilac);
-	}
-
-	.board-swatch.sky {
-		background: var(--note-sky);
-	}
-
-	.board-copy {
-		display: flex;
-		min-width: 0;
-		flex: 1;
-		flex-direction: column;
-	}
-
-	.board-copy strong {
-		overflow: hidden;
-		font-size: 12px;
-		font-weight: 620;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.board-copy small {
-		margin-top: 3px;
-		color: #62685f;
-		font-size: 10px;
-	}
-
-	.sidebar-foot {
-		gap: 10px;
-		border-top: 1px solid var(--line);
-		padding: 14px 9px 2px;
-	}
-
-	.sidebar-foot form {
-		margin-left: auto;
-	}
-
-	.sidebar-foot button {
-		padding: 5px 0 5px 5px;
-		color: var(--muted);
-		font-size: 10px;
-		cursor: pointer;
-	}
-
-	.sidebar-foot button:hover {
-		color: var(--ink);
-	}
-
-	.privacy-dot {
-		width: 9px;
-		height: 9px;
-		border: 2px solid white;
-		border-radius: 50%;
-		background: #78a57b;
-		box-shadow: 0 0 0 1px #78a57b;
-	}
-
-	.sidebar-scrim {
-		display: none;
-	}
-
+	/* Above the shelf breakpoint it is a column, not a drawer: it collapses
+	   by width rather than sliding away, so it never covers the canvas. */
 	@media (min-width: 821px) {
-		.sidebar.collapsed {
+		.sidebar {
+			visibility: visible;
+			translate: 0 0;
+			transition:
+				width var(--drawer-duration) var(--drawer-ease),
+				padding var(--drawer-duration) var(--drawer-ease),
+				border-color var(--drawer-duration) var(--drawer-ease),
+				visibility 0s linear 0s;
+		}
+
+		.sidebar[data-collapsed='true'] {
 			visibility: hidden;
-			width: 0;
-			flex-basis: 0;
-			border-color: transparent;
-			padding-right: 0;
-			padding-left: 0;
+			transition:
+				width var(--drawer-duration) var(--drawer-ease),
+				padding var(--drawer-duration) var(--drawer-ease),
+				border-color var(--drawer-duration) var(--drawer-ease),
+				visibility 0s linear var(--drawer-duration);
 		}
 	}
 
-	@media (max-width: 820px) {
+	@media (prefers-reduced-motion: reduce) {
 		.sidebar {
-			position: fixed;
-			top: 0;
-			bottom: 0;
-			left: 0;
-			width: 248px;
-			visibility: hidden;
-			transform: translateX(-102%);
-			box-shadow: 18px 0 50px rgba(42, 47, 38, 0.14);
-			transition:
-				transform 180ms ease,
-				visibility 0s linear 180ms;
-		}
-
-		.sidebar.open {
-			visibility: visible;
-			transform: translateX(0);
-			transition-delay: 0s;
-		}
-
-		.sidebar-scrim {
-			position: fixed;
-			inset: 0;
-			z-index: 25;
-			display: block;
-			background: rgba(37, 40, 34, 0.2);
-			opacity: 1;
-			transition: opacity 180ms ease;
-			backdrop-filter: blur(1px);
-		}
-
-		.mobile-close {
-			display: grid;
-		}
-
-		.desktop-collapse {
-			display: none;
+			transition: none;
 		}
 	}
 </style>

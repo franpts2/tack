@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { WorkspaceSyncState } from '$lib/client/workspace-sync';
+	import { banner } from '$lib/motion/transitions';
 	import Icon from '../Icon.svelte';
 
 	interface Props {
@@ -37,23 +38,55 @@
 		error: { label: 'Save paused', title: 'Changes could not be saved' },
 		conflict: { label: 'Reload needed', title: 'This workspace changed elsewhere' }
 	};
+
+	const dotTone: Record<WorkspaceSyncState, string> = {
+		saved: 'bg-ok',
+		pending: 'bg-pending',
+		saving: 'bg-busy animate-sync-pulse',
+		error: 'bg-warn',
+		conflict: 'bg-warn'
+	};
+
+	let alerting = $derived(syncState === 'error' || syncState === 'conflict');
+	let conflicted = $derived(syncState === 'conflict');
 </script>
 
-<header class="topbar">
-	<div class="title-group">
+<header
+	class="relative z-(--z-topbar) flex h-[60px] flex-none items-center justify-between border-b
+		border-line pr-2.5 pl-3 material
+		compact:h-[66px] compact:pr-[18px] shelf:pl-6"
+>
+	<div class="flex min-w-0 items-center gap-[11px]">
 		<button
-			class:visible={sidebarCollapsed}
-			class="menu-button"
+			class={[
+				'grid size-[34px] flex-none press cursor-pointer place-items-center rounded-sm focus-ring',
+				'border border-line bg-surface text-ink-2 transition-colors duration-150',
+				'hover:border-line-strong hover:bg-surface-2 hover:text-ink',
+				'shelf:size-[30px]',
+				sidebarCollapsed ? 'shelf:grid' : 'shelf:hidden'
+			]}
 			aria-label="Open boards"
 			onclick={onOpenSidebar}
 		>
 			<Icon name="menu" />
 		</button>
-		<div>
-			<span class="eyebrow">Board</span>
-			<h1>
+
+		<div class="min-w-0">
+			<span class="hidden text-2xs font-bold tracking-[0.12em] text-ink-3 uppercase compact:block">
+				Board
+			</span>
+			<!--
+				The title is the heading and the edit field at once. The pencil
+				only appears on hover or focus, so the control stays discoverable
+				without shouting at someone who is just reading.
+			-->
+			<h1 class="group m-0 flex items-center gap-1.5 text-base font-semibold compact:text-lg">
 				<input
 					bind:this={titleInput}
+					class="w-[min(300px,42vw)] max-w-[135px] truncate rounded-xs border-0 border-b
+						border-transparent bg-transparent font-[inherit] tracking-[inherit] focus-ring
+						transition-colors duration-150 group-hover:border-line-strong
+						focus:border-line-strong compact:max-w-none"
 					value={title}
 					aria-label="Board title"
 					spellcheck="false"
@@ -63,348 +96,87 @@
 						if (event.key === 'Enter') event.currentTarget.blur();
 					}}
 				/>
-				<span class="title-edit-icon"><Icon name="edit" size={12} /></span>
+				<span
+					class="flex flex-none text-ink-3 opacity-0 transition-opacity duration-150
+						group-focus-within:opacity-100 group-hover:opacity-100"
+				>
+					<Icon name="edit" size={12} />
+				</span>
 			</h1>
 		</div>
 	</div>
 
-	<div class="topbar-actions">
-		<div class="session-status {syncState}" role="status" title={syncCopy[syncState].title}>
-			<span></span>
+	<div class="flex flex-none items-center gap-3">
+		<!--
+			`role="status"` is polite: sync state changes constantly and should
+			never interrupt what someone is typing. The alert below is assertive,
+			because that one needs an answer.
+		-->
+		<div
+			class={[
+				'flex items-center gap-[7px] rounded-full border px-2 py-[5px] text-2xs font-semibold',
+				alerting
+					? 'border-warn-line bg-warn-surface text-warn-ink'
+					: 'border-line bg-surface/70 text-ink-2'
+			]}
+			role="status"
+			title={syncCopy[syncState].title}
+		>
+			<span class="size-1.5 flex-none rounded-full {dotTone[syncState]}"></span>
 			{syncCopy[syncState].label}
 		</div>
-		<button class="add-note-button" aria-label="Add note" onclick={onAddNote}>
+
+		<button
+			class="flex size-9 press cursor-pointer items-center justify-center gap-[7px] rounded-md
+				bg-accent text-2xs font-semibold text-on-accent shadow-raised focus-ring
+				transition-colors duration-150 hover:bg-accent-hover
+				compact:size-auto compact:px-[13px] compact:py-[9px]"
+			aria-label="Add note"
+			onclick={onAddNote}
+		>
 			<Icon name="add" size={17} />
-			<span>Add note</span>
+			<span class="hidden compact:inline">Add note</span>
 		</button>
 	</div>
 </header>
 
-{#if syncState === 'error' || syncState === 'conflict'}
-	<div class="sync-alert {syncState}" role="alert">
-		<span class="sync-alert-mark"></span>
-		<p>
-			<strong>{syncState === 'conflict' ? 'Workspace changed' : 'Changes not saved'}</strong>
-			<span>{syncMessage}</span>
+{#if alerting}
+	<div
+		class={[
+			'relative z-(--z-topbar) flex min-h-[46px] flex-none items-center gap-2.5 border-b',
+			'py-2 pr-2.5 pl-3.5 compact:pr-[18px] compact:pl-6',
+			conflicted
+				? 'border-conflict-line bg-conflict-surface text-conflict-ink'
+				: 'border-warn-line bg-warn-surface text-warn-ink'
+		]}
+		role="alert"
+		transition:banner
+	>
+		<span
+			class={[
+				'size-2 flex-none rounded-full',
+				conflicted ? 'bg-conflict ring-4 ring-conflict/15' : 'bg-warn ring-4 ring-warn/15'
+			]}
+		></span>
+		<p class="m-0 flex min-w-0 flex-1 items-baseline gap-2 text-2xs">
+			<strong class="font-bold">
+				{conflicted ? 'Workspace changed' : 'Changes not saved'}
+			</strong>
+			<span
+				class="hidden truncate compact:inline {conflicted
+					? 'text-conflict-ink-2'
+					: 'text-warn-ink-2'}"
+			>
+				{syncMessage}
+			</span>
 		</p>
-		<button onclick={syncState === 'conflict' ? onReloadWorkspace : onRetrySave}>
-			{syncState === 'conflict' ? 'Reload workspace' : 'Try again'}
+		<button
+			class="flex-none press cursor-pointer rounded-sm border border-current/20 bg-surface/70
+				px-[9px] py-1.5 text-2xs font-bold focus-ring transition-colors duration-150
+				hover:bg-surface"
+			onclick={conflicted ? onReloadWorkspace : onRetrySave}
+		>
+			{conflicted ? 'Reload workspace' : 'Try again'}
 		</button>
 	</div>
 {/if}
-
-<style>
-	button {
-		border: 0;
-		background: none;
-	}
-
-	.title-group,
-	.topbar-actions,
-	.session-status,
-	.add-note-button {
-		display: flex;
-		align-items: center;
-	}
-
-	.topbar {
-		position: relative;
-		z-index: 20;
-		display: flex;
-		height: 66px;
-		flex: 0 0 66px;
-		align-items: center;
-		justify-content: space-between;
-		border-bottom: 1px solid var(--line);
-		background: rgba(251, 252, 250, 0.92);
-		padding: 0 18px 0 24px;
-		backdrop-filter: blur(16px);
-	}
-
-	.title-group {
-		gap: 11px;
-	}
-
-	.menu-button {
-		display: none;
-		width: 30px;
-		height: 30px;
-		place-items: center;
-		border: 1px solid var(--line);
-		border-radius: 8px;
-		background: white;
-		color: #62685f;
-		cursor: pointer;
-	}
-
-	.menu-button:hover {
-		border-color: #d9ddd4;
-		background: #f0f2ed;
-		color: #252722;
-	}
-
-	.eyebrow {
-		display: block;
-		margin-bottom: 1px;
-		color: #686e64;
-		font-size: 9px;
-		font-weight: 700;
-		letter-spacing: 0.12em;
-		text-transform: uppercase;
-	}
-
-	h1 {
-		display: flex;
-		align-items: center;
-		gap: 5px;
-		margin: 0;
-		font-size: 16px;
-		font-weight: 650;
-		letter-spacing: -0.025em;
-	}
-
-	h1 input {
-		width: min(300px, 42vw);
-		border: 0;
-		border-bottom: 1px solid transparent;
-		outline: 0;
-		background: transparent;
-		color: inherit;
-		font: inherit;
-		letter-spacing: inherit;
-		transition: border-color 120ms ease;
-	}
-
-	.title-edit-icon {
-		display: flex;
-		color: #969b92;
-		opacity: 0;
-		transition: opacity 120ms ease;
-	}
-
-	h1:hover input,
-	h1 input:focus {
-		border-color: #bfc3ba;
-	}
-
-	h1:hover .title-edit-icon,
-	h1:focus-within .title-edit-icon {
-		opacity: 1;
-	}
-
-	.topbar-actions {
-		gap: 12px;
-	}
-
-	.session-status {
-		gap: 7px;
-		border: 1px solid #e1e4dd;
-		border-radius: 999px;
-		background: rgba(255, 255, 255, 0.7);
-		padding: 5px 8px;
-		color: #686e64;
-		font-size: 10px;
-		font-weight: 620;
-	}
-
-	.session-status > span {
-		width: 6px;
-		height: 6px;
-		border-radius: 50%;
-		background: #78a57b;
-	}
-
-	.session-status.pending > span {
-		background: #d69a45;
-	}
-
-	.session-status.saving > span {
-		background: #7d92ad;
-		animation: sync-pulse 900ms ease-in-out infinite alternate;
-	}
-
-	.session-status.error,
-	.session-status.conflict {
-		border-color: #e1c8a8;
-		background: #fff9ee;
-		color: #765a34;
-	}
-
-	.session-status.error > span,
-	.session-status.conflict > span {
-		background: #c7803f;
-	}
-
-	.sync-alert {
-		display: flex;
-		min-height: 46px;
-		flex: 0 0 auto;
-		align-items: center;
-		gap: 10px;
-		border-bottom: 1px solid #ead6b9;
-		background: #fff9ed;
-		padding: 8px 18px 8px 24px;
-		color: #674f2e;
-	}
-
-	.sync-alert.conflict {
-		border-color: #d9d1e7;
-		background: #faf7ff;
-		color: #554b67;
-	}
-
-	.sync-alert-mark {
-		width: 8px;
-		height: 8px;
-		flex: 0 0 8px;
-		border-radius: 50%;
-		background: #c7803f;
-		box-shadow: 0 0 0 4px rgba(199, 128, 63, 0.11);
-	}
-
-	.sync-alert.conflict .sync-alert-mark {
-		background: #817097;
-		box-shadow: 0 0 0 4px rgba(129, 112, 151, 0.11);
-	}
-
-	.sync-alert p {
-		display: flex;
-		min-width: 0;
-		flex: 1;
-		align-items: baseline;
-		gap: 8px;
-		margin: 0;
-		font-size: 11px;
-	}
-
-	.sync-alert strong {
-		font-weight: 720;
-	}
-
-	.sync-alert p span {
-		color: #897353;
-	}
-
-	.sync-alert.conflict p span {
-		color: #7b7188;
-	}
-
-	.sync-alert button {
-		flex: 0 0 auto;
-		border: 1px solid rgba(103, 79, 46, 0.18);
-		border-radius: 8px;
-		background: rgba(255, 255, 255, 0.72);
-		padding: 6px 9px;
-		color: inherit;
-		font-size: 10px;
-		font-weight: 680;
-		cursor: pointer;
-	}
-
-	.sync-alert button:hover {
-		background: white;
-	}
-
-	.add-note-button {
-		gap: 7px;
-		border-radius: 10px;
-		background: #282b26;
-		padding: 9px 13px;
-		color: white;
-		font-size: 11px;
-		font-weight: 650;
-		cursor: pointer;
-		box-shadow: 0 3px 8px rgba(35, 38, 32, 0.14);
-		transition:
-			transform 140ms ease,
-			background 140ms ease;
-	}
-
-	.add-note-button:hover {
-		transform: translateY(-1px);
-		background: #151713;
-	}
-
-	@keyframes sync-pulse {
-		from {
-			opacity: 0.4;
-		}
-		to {
-			opacity: 1;
-		}
-	}
-
-	@media (min-width: 821px) {
-		.menu-button.visible {
-			display: grid;
-		}
-	}
-
-	@media (max-width: 820px) {
-		.menu-button {
-			display: grid;
-			width: 34px;
-			height: 34px;
-			place-items: center;
-			border: 1px solid var(--line);
-			border-radius: 9px;
-			background: white;
-			cursor: pointer;
-		}
-
-		.topbar {
-			padding-left: 12px;
-		}
-	}
-
-	@media (max-width: 580px) {
-		.topbar {
-			height: 60px;
-			flex-basis: 60px;
-			padding-right: 10px;
-		}
-
-		.eyebrow {
-			display: none;
-		}
-
-		.session-status {
-			padding: 5px 7px;
-			font-size: 9px;
-		}
-
-		.sync-alert {
-			padding: 8px 10px 8px 14px;
-		}
-
-		.sync-alert p span {
-			display: none;
-		}
-
-		h1,
-		h1 input {
-			max-width: 135px;
-			overflow: hidden;
-			font-size: 14px;
-			text-overflow: ellipsis;
-			white-space: nowrap;
-		}
-
-		.add-note-button {
-			width: 36px;
-			height: 36px;
-			justify-content: center;
-			padding: 0;
-		}
-
-		.add-note-button span {
-			display: none;
-		}
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.session-status.saving > span {
-			animation: none;
-		}
-	}
-</style>

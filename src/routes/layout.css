@@ -1,36 +1,373 @@
 @import 'tailwindcss';
 
-@theme {
-	--font-sans: 'Avenir Next', 'Segoe UI', sans-serif;
-	--color-ink: #252722;
-	--color-canvas: #f8f9f6;
+/*
+ * Tack design system
+ * -------------------------------------------------------------------------
+ * Every colour is declared once, as a `light-dark()` pair, so the light and
+ * dark themes can never drift apart. `color-scheme` on :root drives which
+ * half is used, which means dark mode follows the operating system by
+ * default and can still be pinned with `data-theme` on <html>.
+ *
+ * Tailwind consumes these through `@theme inline`, so `bg-surface` compiles
+ * to `background-color: var(--c-surface)` — the variable stays live and keeps
+ * responding to the theme instead of being frozen at build time.
+ */
+
+/* ------------------------------------------------------------------ theme */
+
+:root {
+	color-scheme: light dark;
 }
 
-@media (prefers-reduced-motion: reduce) {
-	*,
-	*::before,
-	*::after {
-		scroll-behavior: auto !important;
-		transition-duration: 0.01ms !important;
+:root[data-theme='light'] {
+	color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+	color-scheme: dark;
+}
+
+/* A `dark:` variant for the handful of things that are not colours. */
+@custom-variant dark {
+	@media (prefers-color-scheme: dark) {
+		&:where(:not([data-theme='light']):not([data-theme='light'] *)) {
+			@slot;
+		}
+	}
+
+	&:where([data-theme='dark'], [data-theme='dark'] *) {
+		@slot;
 	}
 }
 
 :root {
-	--ink: #252722;
-	--line: #e5e8e1;
-	--muted: #686e64;
-	--panel: rgba(255, 255, 255, 0.92);
-	--soft-shadow: 0 12px 32px rgba(45, 50, 39, 0.09);
-	--note-butter: #ffefaa;
-	--note-blush: #ffd9dc;
-	--note-mint: #d9eed8;
-	--note-lilac: #e7dcf6;
-	--note-sky: #d9eafa;
+	/* Surfaces ------------------------------------------------------- */
+	--c-canvas: light-dark(#f6f7f3, #151713);
+	--c-surface: light-dark(#ffffff, #1e211b);
+	--c-surface-2: light-dark(#f1f3ee, #272a23);
+	--c-surface-3: light-dark(#e8eae3, #31352c);
+
+	/* Translucent chrome. Content scrolls under these, never behind a
+	   solid strip. Paired with a bright top edge so the material catches
+	   light the way a real pane of glass does. */
+	--c-chrome: light-dark(rgba(251, 252, 249, 0.72), rgba(28, 31, 25, 0.72));
+	--c-chrome-edge: light-dark(rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.08));
+	--c-frame: light-dark(rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0.045));
+	--c-frame-stack: light-dark(rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.07));
+	--c-scrim: light-dark(rgba(32, 35, 29, 0.28), rgba(0, 0, 0, 0.5));
+
+	/* Text ----------------------------------------------------------- */
+	--c-ink: light-dark(#232620, #e7e9e1);
+	/* Three steps of neutral, each measured to clear 4.5:1 on canvas in both
+	   themes. Tertiary is the floor — if a value needs to be quieter than
+	   this it should not be text. */
+	--c-ink-2: light-dark(#575d52, #a4aa9c);
+	--c-ink-3: light-dark(#6a7063, #8b9184);
+
+	/* Lines ---------------------------------------------------------- */
+	--c-line: light-dark(#e3e6dd, #30342b);
+	--c-line-strong: light-dark(#cdd2c5, #474c40);
+
+	/* Accent --------------------------------------------------------- */
+	--c-accent: light-dark(#272a24, #e7e9e1);
+	--c-accent-hover: light-dark(#121410, #ffffff);
+	--c-on-accent: light-dark(#f7f8f4, #1a1c16);
+
+	/* Focus. Deliberately outside the sage/paper palette so a focus ring
+	   can never be mistaken for a hover or selected state. */
+	--c-focus: light-dark(#4a6cc4, #8ba7ee);
+
+	/* Canvas grid ---------------------------------------------------- */
+	--c-grid-dot: light-dark(rgba(70, 78, 64, 0.16), rgba(186, 196, 176, 0.14));
+
+	/* Note colours. Each has a matching ink so text contrast survives
+	   the theme flip instead of relying on one global foreground. */
+	--c-note-butter: light-dark(#ffeea6, #453a17);
+	--c-note-butter-ink: light-dark(#3c3413, #f1e4b3);
+	--c-note-blush: light-dark(#ffd8db, #472a2e);
+	--c-note-blush-ink: light-dark(#46262a, #f8d8dc);
+	--c-note-mint: light-dark(#d6edd5, #26382a);
+	--c-note-mint-ink: light-dark(#20381f, #d6ecd6);
+	--c-note-lilac: light-dark(#e5daf6, #372e4c);
+	--c-note-lilac-ink: light-dark(#332a48, #e4d9f6);
+	--c-note-sky: light-dark(#d6e9fa, #233748);
+	--c-note-sky-ink: light-dark(#1f3549, #d5e8fa);
+
+	/* Status --------------------------------------------------------- */
+	--c-ok: light-dark(#5c8a61, #7fb184);
+	--c-pending: light-dark(#bb8a33, #d7a557);
+	--c-busy: light-dark(#6a86a6, #8fa8c6);
+	--c-danger: light-dark(#a04f47, #e2908a);
+	--c-danger-surface: light-dark(rgba(160, 79, 71, 0.09), rgba(226, 144, 138, 0.14));
+
+	--c-warn: light-dark(#c7803f, #d9a05c);
+	--c-warn-surface: light-dark(#fff8ea, #2c2618);
+	--c-warn-line: light-dark(#e9d4ae, #4a4025);
+	--c-warn-ink: light-dark(#6b5330, #e3cfa4);
+	--c-warn-ink-2: light-dark(#8a7352, #b3a17c);
+
+	--c-conflict: light-dark(#817097, #a292bd);
+	--c-conflict-surface: light-dark(#f9f6ff, #252132);
+	--c-conflict-line: light-dark(#d8d0e8, #3d3652);
+	--c-conflict-ink: light-dark(#544a67, #d5cbe8);
+	--c-conflict-ink-2: light-dark(#7a7089, #a49bb8);
+
+	/* Selection ------------------------------------------------------ */
+	--c-selection: light-dark(#dbe4ff, #33405e);
+
+	/* Brand. Deliberately *not* a light-dark pair: the Tack mark is a yellow
+	   sticky note with dark ink, and it stays that in both themes. A logo
+	   that changes colour with the theme stops being a logo. */
+	--c-brand-note: #ffeea6;
+	--c-brand-ink: #232620;
 }
 
+@theme inline {
+	/* Colours -------------------------------------------------------- */
+	--color-canvas: var(--c-canvas);
+	--color-surface: var(--c-surface);
+	--color-surface-2: var(--c-surface-2);
+	--color-surface-3: var(--c-surface-3);
+	--color-chrome: var(--c-chrome);
+	--color-chrome-edge: var(--c-chrome-edge);
+	--color-frame: var(--c-frame);
+	--color-frame-stack: var(--c-frame-stack);
+	--color-scrim: var(--c-scrim);
+
+	--color-ink: var(--c-ink);
+	--color-ink-2: var(--c-ink-2);
+	--color-ink-3: var(--c-ink-3);
+
+	--color-line: var(--c-line);
+	--color-line-strong: var(--c-line-strong);
+
+	--color-accent: var(--c-accent);
+	--color-accent-hover: var(--c-accent-hover);
+	--color-on-accent: var(--c-on-accent);
+	--color-focus: var(--c-focus);
+	--color-grid-dot: var(--c-grid-dot);
+
+	--color-butter: var(--c-note-butter);
+	--color-butter-ink: var(--c-note-butter-ink);
+	--color-blush: var(--c-note-blush);
+	--color-blush-ink: var(--c-note-blush-ink);
+	--color-mint: var(--c-note-mint);
+	--color-mint-ink: var(--c-note-mint-ink);
+	--color-lilac: var(--c-note-lilac);
+	--color-lilac-ink: var(--c-note-lilac-ink);
+	--color-sky: var(--c-note-sky);
+	--color-sky-ink: var(--c-note-sky-ink);
+
+	--color-ok: var(--c-ok);
+	--color-pending: var(--c-pending);
+	--color-busy: var(--c-busy);
+	--color-danger: var(--c-danger);
+	--color-danger-surface: var(--c-danger-surface);
+	--color-warn: var(--c-warn);
+	--color-warn-surface: var(--c-warn-surface);
+	--color-warn-line: var(--c-warn-line);
+	--color-warn-ink: var(--c-warn-ink);
+	--color-warn-ink-2: var(--c-warn-ink-2);
+	--color-conflict: var(--c-conflict);
+	--color-conflict-surface: var(--c-conflict-surface);
+	--color-conflict-line: var(--c-conflict-line);
+	--color-conflict-ink: var(--c-conflict-ink);
+	--color-conflict-ink-2: var(--c-conflict-ink-2);
+
+	--color-brand-note: var(--c-brand-note);
+	--color-brand-ink: var(--c-brand-ink);
+}
+
+@theme {
+	/* Typography ------------------------------------------------------
+	   The system UI font ships optical sizing, tracking tables and
+	   legibility tuning that no webfont we could self-host would match,
+	   and it costs zero bytes. */
+	--font-sans:
+		ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+	/* Tracking is size-specific: small text opens up, large text tightens.
+	   A single global letter-spacing is wrong at one end or the other. */
+	--text-2xs: 0.6875rem; /* 11px — the floor. Nothing smaller ships. */
+	--text-2xs--line-height: 1.45;
+	--text-2xs--letter-spacing: 0.01em;
+	--text-xs: 0.75rem;
+	--text-xs--line-height: 1.45;
+	--text-xs--letter-spacing: 0.005em;
+	--text-sm: 0.8125rem;
+	--text-sm--line-height: 1.5;
+	--text-sm--letter-spacing: 0em;
+	--text-base: 0.875rem;
+	--text-base--line-height: 1.5;
+	--text-base--letter-spacing: -0.006em;
+	--text-lg: 1rem;
+	--text-lg--line-height: 1.35;
+	--text-lg--letter-spacing: -0.018em;
+	--text-xl: 1.1875rem;
+	--text-xl--line-height: 1.25;
+	--text-xl--letter-spacing: -0.026em;
+	--text-2xl: 1.5rem;
+	--text-2xl--line-height: 1.15;
+	--text-2xl--letter-spacing: -0.032em;
+	--text-3xl: clamp(2rem, 7vw, 2.5rem);
+	--text-3xl--line-height: 1.05;
+	--text-3xl--letter-spacing: -0.042em;
+
+	/* Radii ----------------------------------------------------------- */
+	--radius-xs: 6px;
+	--radius-sm: 8px;
+	--radius-md: 10px;
+	--radius-lg: 12px;
+	--radius-xl: 16px;
+	--radius-2xl: 20px;
+
+	/* Shadows. Bigger surfaces read as thicker: more blur, deeper spread. */
+	--shadow-raised:
+		0 1px 2px light-dark(rgba(45, 50, 39, 0.06), rgba(0, 0, 0, 0.5)),
+		0 2px 8px light-dark(rgba(45, 50, 39, 0.05), rgba(0, 0, 0, 0.35));
+	--shadow-panel:
+		0 2px 6px light-dark(rgba(45, 50, 39, 0.06), rgba(0, 0, 0, 0.5)),
+		0 14px 34px light-dark(rgba(45, 50, 39, 0.1), rgba(0, 0, 0, 0.55));
+	--shadow-note:
+		0 1px 2px light-dark(rgba(48, 53, 43, 0.07), rgba(0, 0, 0, 0.45)),
+		0 8px 18px light-dark(rgba(48, 53, 43, 0.1), rgba(0, 0, 0, 0.4));
+	--shadow-note-lift:
+		0 4px 8px light-dark(rgba(48, 53, 43, 0.1), rgba(0, 0, 0, 0.5)),
+		0 22px 40px light-dark(rgba(48, 53, 43, 0.18), rgba(0, 0, 0, 0.6));
+	--shadow-overlay:
+		0 8px 24px light-dark(rgba(30, 34, 26, 0.14), rgba(0, 0, 0, 0.55)),
+		0 32px 80px light-dark(rgba(30, 34, 26, 0.22), rgba(0, 0, 0, 0.7));
+
+	/* Breakpoints. Named for what changes, mapped to the layout's two
+	   real inflection points: controls compact, then the sidebar detaches
+	   into a drawer. */
+	--breakpoint-compact: 581px;
+	--breakpoint-shelf: 821px;
+
+	/* Motion ----------------------------------------------------------
+	   Springs live in $lib/motion. These are only for discrete state
+	   changes — colour, opacity, border — where a spring buys nothing. */
+	--ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+	--ease-in: cubic-bezier(0.64, 0, 0.78, 0);
+
+	/* A slow breath, not a blink. Anything faster reads as an error. */
+	--animate-sync-pulse: sync-pulse 1100ms ease-in-out infinite alternate;
+
+	@keyframes sync-pulse {
+		from {
+			opacity: 0.35;
+		}
+		to {
+			opacity: 1;
+		}
+	}
+
+	/* Stacking. One scale, defined once, so no component has to guess. */
+	--z-section: 1;
+	--z-note: 3;
+	--z-note-lifted: 8;
+	--z-canvas-ui: 10;
+	--z-topbar: 20;
+	--z-scrim: 25;
+	--z-sidebar: 30;
+	--z-dialog: 40;
+}
+
+/* -------------------------------------------------------------- utilities */
+
+/*
+ * One focus treatment for the entire app. Every interactive element gets
+ * this; nothing is allowed to `outline: none` without it. The offset keeps
+ * the ring clear of the element's own border so the two never merge.
+ */
+@utility focus-ring {
+	&:focus-visible {
+		outline: 2px solid var(--c-focus);
+		outline-offset: 2px;
+	}
+}
+
+/* Inset variant for controls that sit flush inside a container. */
+@utility focus-ring-inset {
+	&:focus-visible {
+		outline: 2px solid var(--c-focus);
+		outline-offset: -2px;
+	}
+}
+
+/*
+ * Translucent chrome. Content passes underneath rather than being cut off
+ * by an opaque strip, and the 1px bright edge reads as light catching the
+ * top of the material.
+ */
+/* Lightning CSS adds the -webkit- prefix itself; declaring it by hand makes
+   it drop the standard property and silently breaks Firefox. */
+@utility material {
+	background: var(--c-chrome);
+	backdrop-filter: blur(20px) saturate(180%);
+}
+
+/* Text sitting on translucent material needs more weight and a touch more
+   tracking than text on a solid surface, or it dissolves into whatever is
+   scrolling behind it. */
+@utility vibrant {
+	letter-spacing: 0.012em;
+	text-shadow: 0 0 1px light-dark(rgba(255, 255, 255, 0.5), rgba(0, 0, 0, 0.35));
+}
+
+/*
+ * Press feedback, on pointer-down rather than on release — waiting for the
+ * click is the single most common way an interface starts feeling dead.
+ *
+ * This stays a CSS transition on purpose. Springs earn their cost when
+ * something is tracking a finger and has to be interruptible mid-flight; a
+ * button press is neither, and `:active` already fires at exactly the right
+ * moment with zero JavaScript per control.
+ */
+@utility press {
+	transition: scale 140ms var(--ease-out);
+
+	&:active {
+		scale: 0.97;
+	}
+}
+
+/* Softer press for large surfaces, where 3% reads as a lurch. */
+@utility press-subtle {
+	transition: scale 140ms var(--ease-out);
+
+	&:active {
+		scale: 0.99;
+	}
+}
+
+/*
+ * Fade content out where it meets floating chrome instead of drawing a hard
+ * 1px divider. The rule only has to hold where the two actually overlap.
+ */
+@utility scroll-edge {
+	mask-image: linear-gradient(
+		to bottom,
+		transparent 0,
+		#000 10px,
+		#000 calc(100% - 10px),
+		transparent 100%
+	);
+}
+
+/* ------------------------------------------------------------------- base */
+
 @layer base {
-	* {
+	*,
+	*::before,
+	*::after {
 		box-sizing: border-box;
+	}
+
+	html {
+		/* Respect the user's text size: everything downstream is in rem, so
+		   the layout scales with the type instead of clipping it. */
+		-webkit-text-size-adjust: 100%;
 	}
 
 	html,
@@ -38,25 +375,109 @@
 		margin: 0;
 		min-width: 320px;
 		min-height: 100%;
-		overflow: hidden;
-		background: #f8f9f6;
-		color: #252722;
+		background: var(--c-canvas);
+		color: var(--c-ink);
 		font-family: var(--font-sans);
-		font-synthesis: none;
+		font-size: 100%;
+		line-height: 1.5;
 		-webkit-font-smoothing: antialiased;
+		-moz-osx-font-smoothing: grayscale;
+		/* A canvas app should never bounce the page behind the canvas. */
+		overscroll-behavior: none;
 	}
 
 	button,
 	textarea,
-	input {
+	input,
+	select {
 		font: inherit;
-	}
-
-	button {
+		letter-spacing: inherit;
 		color: inherit;
 	}
 
+	button {
+		border: 0;
+		background: none;
+		/* Suppress the grey flash on tap; we provide our own press feedback
+		   on pointerdown, which is both faster and controllable. */
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	:where(button, [role='button'], label, summary) {
+		/* Long-pressing a control should not select its label text. */
+		-webkit-user-select: none;
+		user-select: none;
+	}
+
 	::selection {
-		background: #dfe7ff;
+		background: var(--c-selection);
+	}
+
+	/* Thin, self-effacing scrollbars that only appear against content. */
+	* {
+		scrollbar-width: thin;
+		scrollbar-color: color-mix(in oklab, var(--c-ink) 22%, transparent) transparent;
+	}
+
+	::-webkit-scrollbar {
+		width: 8px;
+		height: 8px;
+	}
+
+	::-webkit-scrollbar-track,
+	::-webkit-scrollbar-corner {
+		background: transparent;
+	}
+
+	::-webkit-scrollbar-thumb {
+		border: 2px solid transparent;
+		border-radius: 999px;
+		background: color-mix(in oklab, var(--c-ink) 22%, transparent);
+		background-clip: padding-box;
+	}
+}
+
+/* ----------------------------------------------------------- preferences */
+
+/*
+ * Reduced motion does not mean no feedback — it means feedback that does not
+ * move through space. Springs and slides collapse to short cross-fades;
+ * opacity and colour changes, which aid comprehension, survive.
+ */
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
+	}
+}
+
+/* Frost the glass rather than blurring it, so translucency never costs
+   legibility for users who asked for less of it. */
+@media (prefers-reduced-transparency: reduce) {
+	:root {
+		--c-chrome: light-dark(#fbfcf9, #1c1f19);
+		--c-frame: light-dark(#fbfcf9, #23261f);
+		--c-frame-stack: light-dark(#ffffff, #272a23);
+		--c-scrim: light-dark(rgba(32, 35, 29, 0.55), rgba(0, 0, 0, 0.72));
+	}
+
+	.material {
+		backdrop-filter: none;
+	}
+}
+
+/* Near-solid backgrounds with defined, contrasting borders. */
+@media (prefers-contrast: more) {
+	:root {
+		--c-ink-2: light-dark(#3f443b, #c8cdc0);
+		--c-ink-3: light-dark(#53594d, #b0b6a7);
+		--c-line: light-dark(#a9b0a0, #6b7263);
+		--c-line-strong: light-dark(#6f7667, #99a190);
+		--c-chrome: light-dark(#ffffff, #101209);
+		--c-frame: light-dark(#ffffff, #1a1d16);
 	}
 }

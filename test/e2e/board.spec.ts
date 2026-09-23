@@ -68,9 +68,11 @@ test('creates, edits, moves, persists, and deletes board content', async ({ page
 	await expect(page.getByRole('textbox', { name: 'Note text' })).toHaveValue(noteText);
 	await expect(section).toHaveAttribute('style', persistedSectionStyle!);
 
-	page.once('dialog', (dialog) => dialog.accept());
 	await expectWorkspaceSave(page, async () => {
 		await page.getByRole('button', { name: `Delete ${boardTitle}` }).click();
+		const dialog = page.getByRole('dialog', { name: 'Delete this board?' });
+		await expect(dialog).toBeVisible();
+		await dialog.getByRole('button', { name: 'Delete board' }).click();
 	});
 	await expect(page.locator('.board-copy strong', { hasText: boardTitle })).toHaveCount(0);
 	await page.reload();

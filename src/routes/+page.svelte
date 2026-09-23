@@ -15,9 +15,11 @@
 	} from '$lib/board-layout';
 	import BoardCanvas from '$lib/components/board/BoardCanvas.svelte';
 	import type { BoardCanvasActions } from '$lib/components/board/contract';
+	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import BoardsSidebar from '$lib/components/workspace/BoardsSidebar.svelte';
 	import WorkspaceTopbar from '$lib/components/workspace/WorkspaceTopbar.svelte';
-	import { NOTE_COLORS, type Board, type BoardSection, type Note } from '$lib/board';
+	import { glide, springs, springTo, VelocityTracker } from '$lib/motion';
+	import { NOTE_COLORS, type Board, type BoardSection, type Note, type Viewport } from '$lib/board';
 	import { saveWorkspaceRequest } from '$lib/client/workspace-api';
 	import { WorkspaceSync, type WorkspaceSyncState } from '$lib/client/workspace-sync';
 	import { workspacePolicy } from '$lib/workspace-policy';
@@ -79,9 +81,17 @@
 	let cameraMoving = $state(false);
 	let syncState = $state<WorkspaceSyncState>('saved');
 	let syncMessage = $state('');
+	let boardPendingDelete = $state<Board>();
 	let cameraTimer: ReturnType<typeof setTimeout> | undefined;
 	let allowPageExit = false;
 	let accountChannel: BroadcastChannel | undefined;
+
+	// The camera is either being dragged or animating, never both. Holding the
+	// cancel handle is what makes a gliding canvas grabbable: the next
+	// pointerdown stops the animation dead and takes over from wherever it is.
+	let stopCamera: (() => void) | undefined;
+	const panVelocityX = new VelocityTracker();
+	const panVelocityY = new VelocityTracker();
 
 	let activeBoard = $derived(boards.find((board) => board.id === activeBoardId) ?? boards[0]);
 	let boardProjection = $derived(projectBoard(activeBoard));
@@ -141,6 +151,8 @@
 			channel.close();
 			accountChannel = undefined;
 			workspaceSync.dispose();
+			stopCamera?.();
+			stopCamera = undefined;
 			clearTimeout(cameraTimer);
 			window.removeEventListener('online', handleOnline);
 			window.removeEventListener('beforeunload', handleBeforeUnload);
@@ -203,6 +215,113 @@
 		}, 120);
 	}
 
+	/** Stop any camera animation and commit where it got to. */
+	function cancelCameraAnimation() {
+		if (!stopCamera) return;
+		stopCamera();
+		stopCamera = undefined;
+		cameraMoving = false;
+		snapViewport();
+		markWorkspaceDirty();
+	}
+
+	function finishCameraAnimation(board: Board) {
+		stopCamera = undefined;
+		cameraMoving = false;
+		snapViewport(board);
+		markWorkspaceDirty();
+	}
+
+	/**
+	 * Continue a pan at the exact speed the pointer left, then decelerate.
+	 *
+	 * The two axes glide as independent springs. A single decay applied to the
+	 * 2D distance desynchronises the moment the horizontal and vertical
+	 * velocities differ, which is most of the time, and the canvas visibly
+	 * curves as it settles.
+	 */
+	function glideCamera(velocityX: number, velocityY: number) {
+		const board = activeBoard;
+		cameraMoving = true;
+		clearTimeout(cameraTimer);
+
+		let remaining = 2;
+		const settle = () => {
+			remaining -= 1;
+			if (remaining === 0) finishCameraAnimation(board);
+		};
+
+		const cancelX = glide({
+			from: board.viewport.x,
+			velocity: velocityX,
+			onUpdate: (value) => (board.viewport.x = clampViewportOffset(value)),
+			onComplete: settle
+		});
+		const cancelY = glide({
+			from: board.viewport.y,
+			velocity: velocityY,
+			onUpdate: (value) => (board.viewport.y = clampViewportOffset(value)),
+			onComplete: settle
+		});
+
+		stopCamera = () => {
+			cancelX();
+			cancelY();
+		};
+	}
+
+	/**
+	 * Spring the zoom while holding one screen point still.
+	 *
+	 * Only the scale is animated; x and y are re-derived from it every frame.
+	 * Interpolating all three independently lets the anchor drift, and the
+	 * board appears to slide sideways while it zooms.
+	 */
+	function zoomAround(targetScale: number, anchorX: number, anchorY: number) {
+		const board = activeBoard;
+		const base = displayViewport;
+		const worldX = (anchorX - base.x) / base.scale;
+		const worldY = (anchorY - base.y) / base.scale;
+
+		cancelCameraAnimation();
+		cameraMoving = true;
+		clearTimeout(cameraTimer);
+
+		stopCamera = springTo({
+			from: base.scale,
+			to: targetScale,
+			config: springs.move,
+			onUpdate: (scale) => {
+				board.viewport.scale = scale;
+				board.viewport.x = clampViewportOffset(anchorX - worldX * scale);
+				board.viewport.y = clampViewportOffset(anchorY - worldY * scale);
+			},
+			onComplete: () => finishCameraAnimation(board)
+		});
+	}
+
+	/** Spring the whole camera to a new position and scale. */
+	function animateCameraTo(target: Viewport) {
+		const board = activeBoard;
+		const from = displayViewport;
+
+		cancelCameraAnimation();
+		cameraMoving = true;
+		clearTimeout(cameraTimer);
+
+		stopCamera = springTo({
+			from: 0,
+			to: 1,
+			config: springs.move,
+			onUpdate: (progress) => {
+				board.viewport.x = clampViewportOffset(from.x + (target.x - from.x) * progress);
+				board.viewport.y = clampViewportOffset(from.y + (target.y - from.y) * progress);
+				board.viewport.scale = from.scale + (target.scale - from.scale) * progress;
+			},
+			onComplete: () => finishCameraAnimation(board)
+		});
+	}
+
 	function pointToWorld(clientX: number, clientY: number) {
 		const bounds = canvasElement.getBoundingClientRect();
 		return {
@@ -231,6 +350,10 @@
 
 	function selectBoard(boardId: string) {
 		const changed = boardId !== activeBoardId;
+		// Never let one board's momentum keep writing to the viewport after
+		// the user has moved to another one.
+		stopCamera?.();
+		stopCamera = undefined;
 		clearTimeout(cameraTimer);
 		cameraMoving = false;
 		activeBoardId = boardId;
@@ -278,9 +401,17 @@
 
 	function deleteBoard(board: Board) {
 		if (board.protected || boards.length === 1) return;
-		if (!confirm(`Delete "${board.title}" and all of its notes and sections?`)) return;
+		boardPendingDelete = board;
+	}
+
+	function confirmDeleteBoard() {
+		const board = boardPendingDelete;
+		boardPendingDelete = undefined;
+		if (!board) return;
 
 		const index = boards.findIndex((candidate) => candidate.id === board.id);
+		if (index === -1) return;
+
 		boards.splice(index, 1);
 		if (board.id === activeBoardId) selectBoard(boards[Math.min(index, boards.length - 1)].id);
 		else markWorkspaceDirty();
@@ -367,8 +498,15 @@
 		if ((event.target as Element).closest('button, input, textarea')) return;
 
 		event.preventDefault();
+		// Grabbing a canvas that is still gliding must redirect it, not queue
+		// behind it. Stop the animation and start from where it actually is.
+		cancelCameraAnimation();
 		selectedNoteId = undefined;
 		selectedSectionId = undefined;
+		panVelocityX.reset();
+		panVelocityY.reset();
+		panVelocityX.sample(event.clientX);
+		panVelocityY.sample(event.clientY);
 		interaction = {
 			kind: 'pan',
 			pointerId: event.pointerId,
@@ -490,6 +628,8 @@
 
 		if (interaction.kind === 'pan') {
 			markCameraMoving();
+			panVelocityX.sample(event.clientX);
+			panVelocityY.sample(event.clientY);
 			activeBoard.viewport.x = clampViewportOffset(
 				interaction.startViewportX + event.clientX - interaction.startClientX
 			);
@@ -574,12 +714,22 @@
 		}
 
 		interaction = undefined;
-		if (finishedPan) {
-			clearTimeout(cameraTimer);
-			snapViewport();
-			markWorkspaceDirty();
-			cameraMoving = false;
+		if (!finishedPan) return;
+
+		clearTimeout(cameraTimer);
+
+		// Below this the pointer was placed, not thrown, and momentum would
+		// read as the canvas drifting away on its own.
+		const velocityX = panVelocityX.velocity();
+		const velocityY = panVelocityY.velocity();
+		if (Math.hypot(velocityX, velocityY) > 120) {
+			glideCamera(velocityX, velocityY);
+			return;
 		}
+
+		snapViewport();
+		markWorkspaceDirty();
+		cameraMoving = false;
 	}
 
 	function handleWheel(event: WheelEvent) {
@@ -596,6 +746,7 @@
 
 		if (canScrollTextarea) return;
 		event.preventDefault();
+		cancelCameraAnimation();
 		markCameraMoving();
 
 		if (event.ctrlKey || event.metaKey) {
@@ -623,28 +774,19 @@
 
 	function setZoom(nextScale: number) {
 		const bounds = canvasElement.getBoundingClientRect();
-		const viewport = activeBoard.viewport;
-		const baseViewport = displayViewport;
-		const centerX = bounds.width / 2;
-		const centerY = bounds.height / 2;
-		const worldX = (centerX - baseViewport.x) / baseViewport.scale;
-		const worldY = (centerY - baseViewport.y) / baseViewport.scale;
-		viewport.scale = clamp(
+		const target = clamp(
 			nextScale,
 			boardGeometry.viewport.minScale,
 			boardGeometry.viewport.maxScale
 		);
-		viewport.x = centerX - worldX * viewport.scale;
-		viewport.y = centerY - worldY * viewport.scale;
-		snapViewport();
-		markWorkspaceDirty();
+		// Zoom around the middle of the viewport: whatever you were looking at
+		// stays where it was instead of sliding off to a corner.
+		zoomAround(target, bounds.width / 2, bounds.height / 2);
 	}
 
 	function fitBoard() {
 		const bounds = canvasElement.getBoundingClientRect();
-		activeBoard.viewport = fitViewport(activeBoard, bounds);
-		snapViewport();
-		markWorkspaceDirty();
+		animateCameraTo(fitViewport(activeBoard, bounds));
 	}
 
 	function toggleSectionLayout(section: BoardSection) {
@@ -656,6 +798,9 @@
 		const target = event.target;
 		const isEditing = target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement;
 		if (isEditing) return;
+		// While a modal is asking a question, canvas shortcuts must not fire
+		// behind it — Backspace in particular would silently delete a note.
+		if (boardPendingDelete) return;
 		const hasModifier = event.altKey || event.ctrlKey || event.metaKey;
 
 		if (!hasModifier && (event.key === 'Backspace' || event.key === 'Delete') && selectedNoteId) {
@@ -747,7 +892,7 @@
 	onkeydown={handleKeydown}
 />
 
-<div class="app-shell">
+<div class="flex h-dvh overflow-hidden bg-canvas">
 	<BoardsSidebar
 		{boards}
 		{activeBoardId}
@@ -762,7 +907,7 @@
 		onDelete={deleteBoard}
 	/>
 
-	<section class="workspace">
+	<section class="flex min-w-0 flex-1 flex-col">
 		<WorkspaceTopbar
 			bind:titleInput={boardTitleInput}
 			title={activeBoard.title}
@@ -794,17 +939,13 @@
 	</section>
 </div>
 
-<style>
-	.app-shell {
-		display: flex;
-		height: 100dvh;
-		background: #f8f9f6;
-	}
-
-	.workspace {
-		display: flex;
-		min-width: 0;
-		flex: 1;
-		flex-direction: column;
-	}
-</style>
+<ConfirmDialog
+	open={Boolean(boardPendingDelete)}
+	title="Delete this board?"
+	body={boardPendingDelete
+		? `“${boardPendingDelete.title}” and all of its notes and sections will be removed. This cannot be undone.`
+		: ''}
+	confirmLabel="Delete board"
+	onConfirm={confirmDeleteBoard}
+	onCancel={() => (boardPendingDelete = undefined)}
+/>

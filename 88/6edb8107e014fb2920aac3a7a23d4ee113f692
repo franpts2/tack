@@ -1,0 +1,19 @@
+src/lib/components/ConfirmDialog.svelte
+  s_334610f4491e52::t_73bdb53b401dcb 1-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "886edb8107e014fb2920aac3a7a23d4ee113f692",
+  "prompts": {},
+  "sessions": {
+    "s_334610f4491e52": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_f3269c07effehst5YkAeTCDieX",
+        "model": "claude-opus-5"
+      },
+      "human_author": "francisca <francisca@cloudflare.com>"
+    }
+  }
+}

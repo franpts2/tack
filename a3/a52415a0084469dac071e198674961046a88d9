@@ -1,0 +1,31 @@
+src/lib/components/workspace/BoardsSidebar.svelte
+  s_334610f4491e52::t_63e0252a9a21dc 2,4-9,38-68,72-77,80-110,113,115-117,124-128,133-145,149-152,154-159,164-167,169-174,176-177,181-184,187-192,195-210,212-213,220-223,239-288,294-301,303-304,306-307,310-315,318-319,323-328,331-337,339,341-343
+src/lib/components/workspace/WorkspaceTopbar.svelte
+  s_334610f4491e52::t_a631bfc75a59c5 3,41-51,54-59,61-67,73-83,86-89,99-104,109-125,128-136,138,143-171,173-179
+src/routes/login/+page.svelte
+  s_54cdcc49ee056b::t_517ee6223c1728 3,13-29,37-63,67-74,77-78,81,89,92,99-101,103-110,113-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "a3a52415a0084469dac071e198674961046a88d9",
+  "prompts": {},
+  "sessions": {
+    "s_334610f4491e52": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_f3269c07effehst5YkAeTCDieX",
+        "model": "claude-opus-5"
+      },
+      "human_author": "francisca <francisca@cloudflare.com>"
+    },
+    "s_54cdcc49ee056b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_f35d73169ffePltp9CD20qLQWV",
+        "model": "claude-opus-5"
+      },
+      "human_author": "francisca <francisca@cloudflare.com>"
+    }
+  }
+}

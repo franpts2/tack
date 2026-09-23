@@ -1,9 +1,10 @@
 <script lang="ts">
+	import type { Viewport } from '$lib/board';
+	import { pop } from '$lib/motion/transitions';
+	import Icon from '../Icon.svelte';
 	import BoardSection from './BoardSection.svelte';
 	import CanvasControls from './CanvasControls.svelte';
-	import Icon from '../Icon.svelte';
 	import StickyNote from './StickyNote.svelte';
-	import type { Viewport } from '$lib/board';
 	import type {
 		BoardCanvasActions,
 		BoardSectionView,
@@ -34,22 +35,35 @@
 		actions,
 		canvasElement = $bindable()
 	}: Props = $props();
+
+	let grabbing = $derived(
+		interactionKind === 'pan' || interactionKind === 'note' || interactionKind === 'section'
+	);
 </script>
 
 <main
 	bind:this={canvasElement}
-	class:panning={interactionKind === 'pan'}
-	class:dragging={interactionKind === 'note' || interactionKind === 'section'}
-	class:camera-moving={cameraMoving}
-	class="canvas"
-	style={`--grid-size: ${24 * viewport.scale}px; --grid-x: ${viewport.x}px; --grid-y: ${viewport.y}px; --note-height: ${noteHeight}px;`}
-	aria-label={`${title} canvas`}
+	class={[
+		'relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas select-none',
+		'bg-[radial-gradient(circle,var(--c-grid-dot)_1px,transparent_1.2px)]',
+		'bg-[length:var(--grid-size)_var(--grid-size)] bg-[position:var(--grid-x)_var(--grid-y)]',
+		grabbing ? 'cursor-grabbing' : 'cursor-grab'
+	]}
+	style="--grid-size: {24 *
+		viewport.scale}px; --grid-x: {viewport.x}px; --grid-y: {viewport.y}px; --note-height: {noteHeight}px;"
+	aria-label="{title} canvas"
 	onpointerdown={actions.beginPan}
 	onwheel={actions.wheel}
 >
+	<!--
+		The camera writes to `transform` on every frame while panning, so the
+		compositor hint goes on and off with the gesture rather than living
+		here permanently and holding a layer hostage.
+	-->
 	<div
-		class="world"
-		style={`transform: translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale});`}
+		class="absolute inset-0 origin-top-left"
+		class:will-change-transform={cameraMoving}
+		style:transform="translate({viewport.x}px, {viewport.y}px) scale({viewport.scale})"
 	>
 		{#each sections as sectionView (sectionView.section.id)}
 			<BoardSection view={sectionView} actions={actions.section} />
@@ -61,18 +75,36 @@
 	</div>
 
 	{#if sections.length === 0 && notes.length === 0}
-		<div class="empty-state">
-			<div class="empty-mark"><span></span></div>
-			<h2>A blank bit of space</h2>
-			<p>Start with one thought or give a group of ideas a home.</p>
-			<div>
+		<div
+			class="pointer-events-none absolute top-1/2 left-1/2 z-(--z-canvas-ui) w-[min(360px,100%-40px)]
+				-translate-x-1/2 -translate-y-[54%] text-center"
+			transition:pop={{ from: 0.96 }}
+		>
+			<div
+				class="mx-auto mb-[18px] grid size-[54px] -rotate-6 place-items-center
+					rounded-[16px_16px_20px_16px] border border-line-strong bg-butter
+					shadow-[3px_4px_0_var(--c-line)]"
+			>
+				<span class="size-[7px] rounded-full bg-butter-ink/55"></span>
+			</div>
+			<h2 class="m-0 text-xl font-semibold text-ink">A blank bit of space</h2>
+			<p class="mx-auto mt-[7px] mb-[18px] text-xs text-ink-3">
+				Start with one thought or give a group of ideas a home.
+			</p>
+			<div class="pointer-events-auto flex items-center justify-center gap-2">
 				<button
+					class="flex press cursor-pointer items-center gap-1.5 rounded-sm border border-line
+						bg-surface/85 px-[11px] py-2 text-2xs font-semibold text-ink shadow-raised
+						focus-ring transition-colors duration-150 hover:bg-surface"
 					onpointerdown={(event) => event.stopPropagation()}
 					onclick={actions.controls.addNote}
 				>
 					<Icon name="note" size={16} /> Add note
 				</button>
 				<button
+					class="flex press cursor-pointer items-center gap-1.5 rounded-sm border border-line
+						bg-surface/85 px-[11px] py-2 text-2xs font-semibold text-ink shadow-raised
+						focus-ring transition-colors duration-150 hover:bg-surface"
 					onpointerdown={(event) => event.stopPropagation()}
 					onclick={actions.controls.addSection}
 				>
@@ -84,107 +116,3 @@
 
 	<CanvasControls scale={viewport.scale} actions={actions.controls} />
 </main>
-
-<style>
-	button {
-		border: 0;
-		background: none;
-	}
-
-	.canvas {
-		position: relative;
-		min-height: 0;
-		flex: 1;
-		overflow: hidden;
-		outline: none;
-		background-color: #f8f9f6;
-		background-image: radial-gradient(circle, rgba(70, 78, 64, 0.17) 1px, transparent 1.2px);
-		background-position: var(--grid-x) var(--grid-y);
-		background-size: var(--grid-size) var(--grid-size);
-		cursor: grab;
-		touch-action: none;
-		user-select: none;
-	}
-
-	.canvas.panning,
-	.canvas.dragging {
-		cursor: grabbing;
-	}
-
-	.world {
-		position: absolute;
-		inset: 0;
-		transform-origin: 0 0;
-	}
-
-	.canvas.camera-moving .world {
-		will-change: transform;
-	}
-
-	.empty-state {
-		position: absolute;
-		top: 50%;
-		left: 50%;
-		z-index: 5;
-		width: min(360px, calc(100% - 40px));
-		transform: translate(-50%, -54%);
-		text-align: center;
-	}
-
-	.empty-state > div {
-		display: flex;
-		align-items: center;
-	}
-
-	.empty-mark {
-		position: relative;
-		width: 54px;
-		height: 54px;
-		margin: 0 auto 18px;
-		justify-content: center;
-		transform: rotate(-5deg);
-		border: 1px solid #cbd0c5;
-		border-radius: 16px 16px 20px 16px;
-		background: #fff0aa;
-		box-shadow: 3px 4px 0 #dde0d9;
-	}
-
-	.empty-mark span {
-		width: 7px;
-		height: 7px;
-		border-radius: 50%;
-		background: #6f7469;
-	}
-
-	.empty-state h2 {
-		margin: 0;
-		font-size: 19px;
-		letter-spacing: -0.035em;
-	}
-
-	.empty-state p {
-		margin: 7px auto 18px;
-		color: #7f857a;
-		font-size: 12px;
-		line-height: 1.5;
-	}
-
-	.empty-state > div:last-child {
-		justify-content: center;
-		gap: 8px;
-	}
-
-	.empty-state button {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		border: 1px solid #dde0da;
-		border-radius: 9px;
-		background: rgba(255, 255, 255, 0.86);
-		padding: 8px 11px;
-		font-size: 10px;
-		font-weight: 650;
-		cursor: pointer;
-		box-shadow: 0 4px 12px rgba(52, 58, 47, 0.05);
-	}
-</style>

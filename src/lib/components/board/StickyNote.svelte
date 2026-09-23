@@ -1,4 +1,7 @@
 <script lang="ts">
+	import type { NoteColor } from '$lib/board';
+	import { elevate } from '$lib/motion/actions';
+	import { pop } from '$lib/motion/transitions';
 	import Icon from '../Icon.svelte';
 	import type { StickyNoteActions, StickyNoteView } from './contract';
 
@@ -8,25 +11,71 @@
 	}
 
 	let { view, actions }: Props = $props();
+
+	// Written out in full so Tailwind can see each class in the source.
+	// Every note colour carries its own ink, because a single foreground
+	// cannot stay legible across five backgrounds in two themes.
+	const paper: Record<NoteColor, string> = {
+		butter: 'bg-butter text-butter-ink',
+		blush: 'bg-blush text-blush-ink',
+		mint: 'bg-mint text-mint-ink',
+		lilac: 'bg-lilac text-lilac-ink',
+		sky: 'bg-sky text-sky-ink'
+	};
 </script>
 
+<!--
+	Position lives on the independent `translate` property, which leaves
+	`transform` free for the lift spring. The two compose instead of
+	overwriting each other, so a note can be dragged and scaled at once.
+-->
 <article
 	data-note-id={view.note.id}
-	class="sticky-note {view.note.color}"
-	class:selected={view.selected}
-	class:moving={view.moving}
-	style={`transform: translate(${view.position.x}px, ${view.position.y}px); width: ${view.position.width}px;`}
+	class={[
+		'sticky-note group absolute top-0 left-0 flex h-(--note-height) flex-col',
+		'rounded-[7px_7px_13px_7px] border border-black/[0.06] dark:border-white/[0.06]',
+		'transition-[box-shadow,filter] duration-150 ease-out',
+		'after:pointer-events-none after:absolute after:right-0 after:bottom-0 after:size-[19px]',
+		'after:rounded-[11px_0_11px_0] after:bg-[linear-gradient(135deg,rgba(255,255,255,0.06)_49%,rgba(0,0,0,0.07)_50%)]',
+		paper[view.note.color],
+		view.selected && 'ring-2 ring-ink/60',
+		// One branch owns the shadow outright. Listing `shadow-note` in the
+		// base and `shadow-note-lift` in a conditional would leave the winner
+		// up to stylesheet order.
+		view.moving ? 'shadow-note-lift saturate-[1.04]' : 'shadow-note hover:shadow-note-lift'
+	]}
+	style:translate="{view.position.x}px {view.position.y}px"
+	style:width="{view.position.width}px"
+	style:z-index={view.moving ? 'var(--z-note-lifted)' : 'var(--z-note)'}
+	use:elevate={{ active: view.moving, scale: 1.035 }}
+	transition:pop={{ from: 0.9 }}
 >
-	<div class="note-topline">
+	<div class="flex h-[35px] flex-none items-center justify-between pt-[5px] pr-[7px] pl-[9px]">
 		<button
-			class="note-drag"
+			class="flex h-7 w-[38px] cursor-grab items-center gap-[3px] rounded-xs pl-1.5 opacity-45
+				focus-ring transition-opacity duration-150 hover:bg-current/8 hover:opacity-80 active:cursor-grabbing"
 			aria-label="Move note"
 			onpointerdown={(event) => actions.beginDrag(event, view.note)}
 		>
-			<span></span><span></span><span></span>
+			<span class="size-[3px] rounded-full bg-current"></span>
+			<span class="size-[3px] rounded-full bg-current"></span>
+			<span class="size-[3px] rounded-full bg-current"></span>
 		</button>
+		<!--
+			Revealed by hover, by selection, and by focus-within. That last one
+			matters: without it every unhovered note leaves an invisible tab
+			stop, and a board of thirty notes becomes thirty dead keystrokes.
+		-->
 		<button
-			class="delete-note"
+			class={[
+				'grid size-7 press cursor-pointer place-items-center rounded-xs focus-ring',
+				'text-current/55 transition-opacity duration-150 hover:bg-danger/12 hover:text-danger',
+				// Revealed means fully legible. Fading a control to half
+				// opacity is a half-measure that only costs contrast.
+				view.selected
+					? 'opacity-100'
+					: 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'
+			]}
 			aria-label="Delete note"
 			title="Delete note"
 			onpointerdown={(event) => event.stopPropagation()}
@@ -35,7 +84,11 @@
 			<Icon name="trash" size={14} />
 		</button>
 	</div>
+
 	<textarea
+		class="min-h-0 w-full flex-1 resize-none rounded-b-[7px_13px] bg-transparent px-[18px]
+			pt-1.5 pb-[15px] text-base font-medium text-current
+			caret-current focus-ring-inset select-text placeholder:text-current/55"
 		value={view.note.text}
 		aria-label="Note text"
 		placeholder="Type a thought…"
@@ -44,186 +97,27 @@
 </article>
 
 <style>
-	button {
-		border: 0;
-		background: none;
-	}
-
-	.sticky-note {
-		position: absolute;
-		top: 0;
-		left: 0;
-		z-index: 3;
-		display: flex;
-		height: var(--note-height);
-		flex-direction: column;
-		border: 1px solid rgba(61, 65, 56, 0.07);
-		border-radius: 7px 7px 13px 7px;
-		box-shadow:
-			0 10px 22px rgba(56, 61, 51, 0.11),
-			0 2px 5px rgba(56, 61, 51, 0.05);
-		transition:
-			box-shadow 140ms ease,
-			filter 140ms ease;
-		transform-origin: center;
-	}
-
-	.sticky-note.butter {
-		background: var(--note-butter);
-	}
-
-	.sticky-note.blush {
-		background: var(--note-blush);
-	}
-
-	.sticky-note.mint {
-		background: var(--note-mint);
-	}
-
-	.sticky-note.lilac {
-		background: var(--note-lilac);
-	}
-
-	.sticky-note.sky {
-		background: var(--note-sky);
-	}
-
-	.sticky-note::after {
-		position: absolute;
-		right: 0;
-		bottom: 0;
-		width: 19px;
-		height: 19px;
-		border-radius: 11px 0 11px 0;
-		background: linear-gradient(135deg, rgba(255, 255, 255, 0.05) 49%, rgba(62, 67, 56, 0.06) 50%);
-		content: '';
-		pointer-events: none;
-	}
-
-	.sticky-note:hover {
-		box-shadow:
-			0 14px 28px rgba(56, 61, 51, 0.14),
-			0 2px 5px rgba(56, 61, 51, 0.06);
-	}
-
-	.sticky-note.selected {
-		box-shadow:
-			0 0 0 2px #5d6258,
-			0 15px 29px rgba(56, 61, 51, 0.15);
-	}
-
-	.sticky-note.moving {
-		z-index: 8;
-		filter: saturate(1.04);
-	}
-
-	.note-topline {
-		display: flex;
-		height: 35px;
-		flex: 0 0 35px;
-		align-items: center;
-		justify-content: space-between;
-		padding: 5px 7px 0 9px;
-	}
-
-	.note-drag {
-		display: flex;
-		width: 38px;
-		height: 28px;
-		align-items: center;
-		gap: 3px;
-		border-radius: 5px;
-		padding-left: 6px;
-		cursor: grab;
-		opacity: 0.44;
-	}
-
-	.note-drag:hover {
-		background: rgba(46, 50, 43, 0.07);
-		opacity: 0.8;
-	}
-
-	.note-drag:active {
-		cursor: grabbing;
-	}
-
-	.note-drag span {
-		width: 3px;
-		height: 3px;
-		border-radius: 50%;
-		background: currentColor;
-	}
-
-	.delete-note {
-		display: grid;
-		width: 28px;
-		height: 28px;
-		place-items: center;
-		border-radius: 6px;
-		cursor: pointer;
-		opacity: 0;
-		transition: opacity 120ms ease;
-	}
-
-	.sticky-note:hover .delete-note,
-	.sticky-note.selected .delete-note,
-	.delete-note:focus-visible {
-		opacity: 0.46;
-	}
-
-	.delete-note:hover {
-		background: rgba(55, 32, 32, 0.08);
-		color: #7d4545;
-		opacity: 1 !important;
-	}
-
-	.sticky-note textarea {
-		width: 100%;
-		height: 101px;
-		overflow-x: hidden;
-		overflow-y: auto;
-		resize: none;
-		border: 0;
-		outline: 0;
-		background: transparent;
-		padding: 6px 18px 15px;
-		color: #30332d;
-		font-size: 14px;
-		font-weight: 540;
-		line-height: 1.45;
-		letter-spacing: -0.012em;
+	/*
+	 * Scoped because it targets the textarea's scrollbar pseudo-elements,
+	 * which utilities cannot reach. The thumb stays invisible until the note
+	 * is hovered or focused so a wall of notes reads as paper, not as a grid
+	 * of scroll containers.
+	 */
+	textarea {
 		scrollbar-color: transparent transparent;
-		scrollbar-width: thin;
-		user-select: text;
-	}
-
-	.sticky-note textarea::-webkit-scrollbar {
-		width: 7px;
-	}
-
-	.sticky-note textarea::-webkit-scrollbar-track,
-	.sticky-note textarea::-webkit-scrollbar-corner {
-		background: transparent;
-	}
-
-	.sticky-note textarea::-webkit-scrollbar-thumb {
-		border: 2px solid transparent;
-		border-radius: 999px;
-		background: transparent;
-		background-clip: padding-box;
 	}
 
 	.sticky-note:hover textarea,
-	.sticky-note textarea:focus {
-		scrollbar-color: rgba(48, 51, 45, 0.28) transparent;
+	textarea:focus {
+		scrollbar-color: currentcolor transparent;
+	}
+
+	textarea::-webkit-scrollbar-thumb {
+		background: transparent;
 	}
 
 	.sticky-note:hover textarea::-webkit-scrollbar-thumb,
-	.sticky-note textarea:focus::-webkit-scrollbar-thumb {
-		background-color: rgba(48, 51, 45, 0.28);
-	}
-
-	.sticky-note textarea::placeholder {
-		color: rgba(48, 51, 45, 0.38);
+	textarea:focus::-webkit-scrollbar-thumb {
+		background: color-mix(in oklab, currentcolor 32%, transparent);
 	}
 </style>

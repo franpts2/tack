@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { pop } from '$lib/motion/transitions';
 	import Icon from '../Icon.svelte';
 	import type { BoardSectionActions, BoardSectionView } from './contract';
 
@@ -8,27 +9,50 @@
 	}
 
 	let { view, actions }: Props = $props();
+
+	let nextLayout = $derived(view.section.layout === 'stack' ? 'freeform' : 'stack');
 </script>
 
+<!--
+	A section is a frame, not an object you pick up, so it gets no lift
+	spring — scaling a 540px container reads as a lurch rather than a grab.
+	Its feedback is border and shadow instead, which is also what keeps the
+	`style` attribute purely geometric.
+-->
 <section
 	data-section-id={view.section.id}
-	class:selected={view.selected}
-	class:stack-section={view.section.layout === 'stack'}
-	class="board-section"
-	style={`transform: translate(${view.position.x}px, ${view.position.y}px); width: ${view.position.width}px; height: ${view.position.height}px;`}
+	class={[
+		'board-section absolute top-0 left-0 z-(--z-section) rounded-2xl border backdrop-blur-[2px]',
+		'transition-[border-color,box-shadow,background-color] duration-150 ease-out',
+		view.section.layout === 'stack' ? 'bg-frame-stack' : 'bg-frame',
+		view.selected
+			? 'border-line-strong shadow-raised ring-2 ring-ink/8'
+			: 'border-ink/12 shadow-none hover:border-ink/20'
+	]}
+	style:translate="{view.position.x}px {view.position.y}px"
+	style:width="{view.position.width}px"
+	style:height="{view.position.height}px"
+	transition:pop={{ from: 0.97 }}
 >
-	<header class="section-header">
-		<div class="section-identity">
+	<header class="flex h-[54px] items-center justify-between gap-2 py-2 pr-2.5 pl-3">
+		<div class="flex min-w-0 flex-1 items-center gap-1.5">
 			<button
-				class="section-drag"
-				aria-label={`Move ${view.section.title} section`}
+				class="grid h-[30px] w-7 flex-none cursor-grab place-items-center rounded-sm text-ink-3
+					focus-ring transition-colors duration-150 hover:bg-ink/6 hover:text-ink-2 active:cursor-grabbing"
+				aria-label="Move {view.section.title} section"
 				title="Move section"
 				onpointerdown={(event) => actions.beginDrag(event, view.section)}
 			>
-				<span class="section-grip"><i></i><i></i><i></i></span>
+				<span class="flex gap-0.5">
+					<i class="h-[11px] w-0.5 rounded-full bg-current"></i>
+					<i class="h-[11px] w-0.5 rounded-full bg-current"></i>
+					<i class="h-[11px] w-0.5 rounded-full bg-current"></i>
+				</span>
 			</button>
 			<input
-				class="section-title"
+				class="section-title w-full min-w-10 rounded-xs border-0 border-b border-transparent bg-transparent
+					text-sm font-semibold text-ink focus-ring transition-colors duration-150
+					hover:border-line-strong focus:border-line-strong"
 				value={view.section.title}
 				aria-label="Section title"
 				spellcheck="false"
@@ -39,13 +63,22 @@
 					if (event.key === 'Enter') event.currentTarget.blur();
 				}}
 			/>
-			<small>{view.noteCount}</small>
+			<small
+				class="grid h-5 min-w-5 flex-none place-items-center rounded-xs bg-ink/7 px-1
+					text-2xs font-bold text-ink-2 tabular-nums"
+			>
+				{view.noteCount}
+			</small>
 		</div>
-		<div class="section-actions">
+
+		<div class="flex flex-none items-center gap-1">
 			<button
-				class="layout-toggle"
-				aria-label={`${view.section.layout} layout. Switch ${view.section.title} to ${view.section.layout === 'stack' ? 'freeform' : 'stack'} layout`}
-				title={`Switch to ${view.section.layout === 'stack' ? 'freeform' : 'stack'}`}
+				class="flex min-h-7 press cursor-pointer items-center gap-1.5 rounded-sm border
+					border-ink/10 bg-surface/50 px-1.5 py-1 text-2xs font-semibold text-ink-2 capitalize
+					focus-ring transition-colors duration-150 hover:border-ink/22 hover:text-ink"
+				aria-label="{view.section.layout} layout. Switch {view.section
+					.title} to {nextLayout} layout"
+				title="Switch to {nextLayout}"
 				onpointerdown={(event) => event.stopPropagation()}
 				onclick={(event) => {
 					event.stopPropagation();
@@ -56,8 +89,9 @@
 				<span>{view.section.layout}</span>
 			</button>
 			<button
-				class="delete-section"
-				aria-label={`Delete ${view.section.title} section`}
+				class="grid size-7 press cursor-pointer place-items-center rounded-sm text-ink-3
+					focus-ring transition-colors duration-150 hover:bg-danger-surface hover:text-danger"
+				aria-label="Delete {view.section.title} section"
 				title="Delete section and keep its notes"
 				onpointerdown={(event) => event.stopPropagation()}
 				onclick={() => actions.delete(view.section)}
@@ -68,193 +102,14 @@
 	</header>
 
 	<button
-		class="resize-handle"
-		aria-label={`Resize ${view.section.title} section`}
+		class="absolute right-1.5 bottom-1.5 grid size-[30px] cursor-nwse-resize grid-cols-[repeat(3,2px)]
+			content-end justify-end gap-0.5 rounded-xs p-[5px] text-ink-3
+			opacity-50 focus-ring transition-opacity duration-150 hover:opacity-100"
+		aria-label="Resize {view.section.title} section"
 		onpointerdown={(event) => actions.beginResize(event, view.section)}
 	>
-		<span></span><span></span><span></span>
+		<span class="h-1 w-0.5 rounded-full bg-current"></span>
+		<span class="h-[7px] w-0.5 rounded-full bg-current"></span>
+		<span class="h-2.5 w-0.5 rounded-full bg-current"></span>
 	</button>
 </section>
-
-<style>
-	button {
-		border: 0;
-		background: none;
-	}
-
-	.board-section {
-		position: absolute;
-		top: 0;
-		left: 0;
-		z-index: 1;
-		border: 1px solid rgba(93, 101, 86, 0.19);
-		border-radius: 19px;
-		background: rgba(255, 255, 255, 0.42);
-		box-shadow: 0 5px 18px rgba(53, 59, 47, 0.025);
-	}
-
-	.board-section.stack-section {
-		background: rgba(255, 255, 255, 0.56);
-	}
-
-	.board-section.selected {
-		border-color: #858c7d;
-		box-shadow: 0 0 0 2px rgba(133, 140, 125, 0.08);
-	}
-
-	.section-header {
-		display: flex;
-		height: 54px;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-		padding: 8px 10px 8px 12px;
-	}
-
-	.section-identity,
-	.section-actions {
-		display: flex;
-		align-items: center;
-	}
-
-	.section-identity {
-		min-width: 0;
-		flex: 1;
-		gap: 5px;
-	}
-
-	.section-actions {
-		flex: 0 0 auto;
-		gap: 4px;
-	}
-
-	.section-drag {
-		display: grid;
-		width: 28px;
-		height: 30px;
-		flex: 0 0 28px;
-		place-items: center;
-		border-radius: 8px;
-		cursor: grab;
-	}
-
-	.section-drag:active {
-		cursor: grabbing;
-	}
-
-	.section-title {
-		min-width: 40px;
-		width: 100%;
-		border: 0;
-		border-bottom: 1px solid transparent;
-		outline: 0;
-		background: transparent;
-		color: #252722;
-		font-size: 13px;
-		font-weight: 670;
-		letter-spacing: -0.015em;
-		transition: border-color 120ms ease;
-	}
-
-	.section-title:hover,
-	.section-title:focus {
-		border-color: #bfc3ba;
-	}
-
-	.section-identity small {
-		display: grid;
-		min-width: 20px;
-		height: 20px;
-		place-items: center;
-		border-radius: 7px;
-		background: rgba(68, 74, 63, 0.07);
-		color: #777d72;
-		font-size: 9px;
-		font-weight: 700;
-	}
-
-	.section-grip {
-		display: flex;
-		gap: 2px;
-	}
-
-	.section-grip i {
-		width: 2px;
-		height: 11px;
-		border-radius: 1px;
-		background: #b6bab2;
-	}
-
-	.layout-toggle {
-		display: flex;
-		min-height: 28px;
-		align-items: center;
-		gap: 5px;
-		border: 1px solid rgba(83, 90, 77, 0.1);
-		border-radius: 8px;
-		background: rgba(255, 255, 255, 0.62);
-		padding: 5px 7px;
-		color: #767c71;
-		font-size: 9px;
-		font-weight: 650;
-		text-transform: capitalize;
-		cursor: pointer;
-	}
-
-	.layout-toggle:hover {
-		border-color: rgba(83, 90, 77, 0.22);
-		color: #363a33;
-	}
-
-	.delete-section {
-		display: grid;
-		width: 28px;
-		height: 28px;
-		place-items: center;
-		border-radius: 8px;
-		color: #777d72;
-		cursor: pointer;
-		opacity: 0.58;
-	}
-
-	.delete-section:hover,
-	.delete-section:focus-visible {
-		background: rgba(125, 69, 69, 0.08);
-		color: #914d4d;
-		opacity: 1;
-	}
-
-	.resize-handle {
-		position: absolute;
-		right: 6px;
-		bottom: 6px;
-		display: grid;
-		width: 30px;
-		height: 30px;
-		grid-template-columns: repeat(3, 2px);
-		align-content: end;
-		justify-content: end;
-		gap: 2px;
-		padding: 5px;
-		cursor: nwse-resize;
-		opacity: 0.45;
-	}
-
-	.resize-handle span {
-		width: 2px;
-		border-radius: 1px;
-		background: #656b61;
-	}
-
-	.resize-handle span:nth-child(1) {
-		height: 4px;
-	}
-
-	.resize-handle span:nth-child(2) {
-		height: 7px;
-	}
-
-	.resize-handle span:nth-child(3) {
-		height: 10px;
-	}
-</style>

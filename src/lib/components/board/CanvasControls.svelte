@@ -9,196 +9,95 @@
 
 	let { scale, actions }: Props = $props();
 	let zoomLabel = $derived(`${Math.round(scale * 100)}%`);
+
+	/*
+	 * Tailwind resolves two utilities that set the same property by their
+	 * order in the generated stylesheet, not by their order in the class
+	 * attribute. So a shared base must never declare anything a caller might
+	 * override — no display, no width, no colours. Each variant below is
+	 * composed in full instead.
+	 */
+	const base =
+		'focus-ring press h-[34px] cursor-pointer place-items-center rounded-sm ' +
+		'transition-colors duration-150';
+	const quiet = 'text-ink-2 hover:bg-ink/8 hover:text-ink';
+
+	const tool = `${base} ${quiet} grid w-[34px]`;
+	const toolActive = `${base} grid w-[34px] bg-accent text-on-accent hover:bg-accent-hover`;
+	// Hidden on phones, where the pinch gesture already covers zooming and
+	// the space is better spent on the controls that have no gesture.
+	const toolWide = `${base} ${quiet} hidden w-[34px] compact:grid`;
+	const zoomValue = `${base} ${quiet} grid w-[49px] text-2xs font-semibold tabular-nums`;
+	const fit = `${base} ${quiet} grid w-[34px] rounded-l-none border-l border-line compact:ml-[3px]`;
+
+	// Shared by both floating clusters so they read as one material.
+	const shell =
+		'material absolute z-(--z-canvas-ui) flex items-center rounded-lg border border-ink/12 ' +
+		'shadow-panel ring-1 ring-chrome-edge ring-inset';
 </script>
 
-<div class="tool-palette" aria-label="Board tools">
-	<button class="active" aria-label="Move around the canvas" title="Move around the canvas">
-		<svg
-			width="18"
-			height="18"
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			stroke-width="1.8"
-			stroke-linecap="round"
-			stroke-linejoin="round"
-			aria-hidden="true"
-		>
-			<path d="m5 3 14 8-7 2-3 7Z" />
-		</svg>
+<!--
+	Floating chrome rather than a docked bar: the canvas runs edge to edge
+	underneath and the translucency keeps the board legible through it. On
+	phones both clusters drop to the bottom, within thumb reach.
+-->
+<div
+	class="tool-palette {shell} bottom-3.5 left-3 flex-row gap-1 p-[5px]
+		compact:top-[18px] compact:bottom-auto compact:left-[18px] compact:flex-col"
+	aria-label="Board tools"
+>
+	<button class={toolActive} aria-label="Move around the canvas" title="Move around the canvas">
+		<Icon name="cursor" size={18} />
 	</button>
-	<span></span>
-	<button aria-label="Add a note" title="Add note" onclick={actions.addNote}>
+	<span class="h-[22px] w-px bg-line compact:my-0.5 compact:h-px compact:w-[22px]"></span>
+	<button class={tool} aria-label="Add a note" title="Add note" onclick={actions.addNote}>
 		<Icon name="note" />
 	</button>
-	<button aria-label="Add a section" title="Add section" onclick={actions.addSection}>
+	<button class={tool} aria-label="Add a section" title="Add section" onclick={actions.addSection}>
 		<Icon name="freeform" />
 	</button>
 </div>
 
-<div class="canvas-hint">
+<div
+	class="pointer-events-none absolute bottom-[18px] left-1/2 z-(--z-canvas-ui) hidden -translate-x-1/2
+		items-center gap-2 rounded-md px-2.5 py-1.5 text-2xs text-ink-3 material compact:flex"
+>
 	<span>Drag to pan</span>
-	<i></i>
+	<i class="size-[3px] rounded-full bg-current opacity-60"></i>
 	<span>Scroll to move</span>
-	<i></i>
+	<i class="size-[3px] rounded-full bg-current opacity-60"></i>
 	<span>Pinch to zoom</span>
 </div>
 
-<div class="zoom-controls">
-	<button aria-label="Zoom out" title="Zoom out" onclick={() => actions.setZoom(scale - 0.1)}>
+<div class="{shell} right-3 bottom-3.5 gap-px p-1 compact:right-[18px] compact:bottom-[18px]">
+	<button
+		class={toolWide}
+		aria-label="Zoom out"
+		title="Zoom out"
+		onclick={() => actions.setZoom(scale - 0.1)}
+	>
 		<Icon name="zoom-out" size={16} />
 	</button>
+	<!-- Reset-to-100% rather than fit-to-board: the button beside it already
+	     fits, and two adjacent controls that do the same thing read as one
+	     broken control. -->
 	<button
-		class="zoom-label"
-		aria-label={`${zoomLabel}. Fit board in view`}
-		onclick={actions.fitBoard}>{zoomLabel}</button
+		class={zoomValue}
+		aria-label="Reset zoom to 100%"
+		title="Reset zoom"
+		onclick={() => actions.setZoom(1)}
 	>
-	<button aria-label="Zoom in" title="Zoom in" onclick={() => actions.setZoom(scale + 0.1)}>
-		<Icon name="zoom-in" size={16} />
+		{zoomLabel}
 	</button>
 	<button
-		class="fit-button"
-		aria-label="Fit board in view"
-		title="Fit board"
-		onclick={actions.fitBoard}
+		class={toolWide}
+		aria-label="Zoom in"
+		title="Zoom in"
+		onclick={() => actions.setZoom(scale + 0.1)}
 	>
+		<Icon name="zoom-in" size={16} />
+	</button>
+	<button class={fit} aria-label="Fit board in view" title="Fit board" onclick={actions.fitBoard}>
 		<Icon name="fit" size={15} />
 	</button>
 </div>
-
-<style>
-	button {
-		border: 0;
-		background: none;
-	}
-
-	.tool-palette,
-	.canvas-hint,
-	.zoom-controls {
-		display: flex;
-		align-items: center;
-	}
-
-	.tool-palette,
-	.zoom-controls {
-		position: absolute;
-		z-index: 10;
-		border: 1px solid rgba(79, 86, 73, 0.13);
-		border-radius: 12px;
-		background: var(--panel);
-		box-shadow: var(--soft-shadow);
-		backdrop-filter: blur(14px);
-	}
-
-	.tool-palette {
-		top: 18px;
-		left: 18px;
-		flex-direction: column;
-		gap: 4px;
-		padding: 5px;
-	}
-
-	.tool-palette button,
-	.zoom-controls button {
-		display: grid;
-		width: 34px;
-		height: 34px;
-		place-items: center;
-		border-radius: 8px;
-		color: #686e63;
-		cursor: pointer;
-	}
-
-	.tool-palette button:hover,
-	.zoom-controls button:hover {
-		background: #eff1ec;
-		color: #272a25;
-	}
-
-	.tool-palette button.active {
-		background: #292c27;
-		color: white;
-	}
-
-	.tool-palette > span {
-		width: 22px;
-		height: 1px;
-		margin: 2px 0;
-		background: #e3e6df;
-	}
-
-	.canvas-hint {
-		position: absolute;
-		bottom: 18px;
-		left: 50%;
-		z-index: 5;
-		gap: 8px;
-		transform: translateX(-50%);
-		border-radius: 9px;
-		background: rgba(249, 250, 247, 0.76);
-		padding: 6px 10px;
-		color: #93988f;
-		font-size: 9px;
-		backdrop-filter: blur(8px);
-		pointer-events: none;
-	}
-
-	.canvas-hint i {
-		width: 2px;
-		height: 2px;
-		border-radius: 50%;
-		background: #b5bab0;
-	}
-
-	.zoom-controls {
-		right: 18px;
-		bottom: 18px;
-		gap: 1px;
-		padding: 4px;
-	}
-
-	.zoom-controls .zoom-label {
-		width: 49px;
-		font-size: 10px;
-		font-weight: 650;
-	}
-
-	.zoom-controls .fit-button {
-		margin-left: 3px;
-		border-left: 1px solid #e4e7e0;
-		border-radius: 0 8px 8px 0;
-	}
-
-	@media (max-width: 580px) {
-		.canvas-hint {
-			display: none;
-		}
-
-		.tool-palette {
-			top: auto;
-			bottom: 14px;
-			left: 12px;
-			flex-direction: row;
-		}
-
-		.tool-palette > span {
-			width: 1px;
-			height: 22px;
-			margin: 0 2px;
-		}
-
-		.zoom-controls {
-			right: 12px;
-			bottom: 14px;
-		}
-
-		.zoom-controls button:first-child,
-		.zoom-controls button:nth-child(3) {
-			display: none;
-		}
-
-		.zoom-controls .fit-button {
-			margin-left: 0;
-		}
-	}
-</style>

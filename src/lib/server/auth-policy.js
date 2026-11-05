@@ -10,7 +10,9 @@ export const authPolicy = Object.freeze({
 		maxSubmittedLength: 64
 	}),
 	password: Object.freeze({
-		minLength: 16,
+		// Length-first policy: NIST SP 800-63B and OWASP both recommend a
+		// minimum of 8 characters, long passphrases, and no composition rules.
+		minLength: 8,
 		maxLength: 256,
 		pbkdf2: Object.freeze({
 			iterations: 100_000,

@@ -95,7 +95,7 @@
 				name="password"
 				label="Password"
 				autocomplete="new-password"
-				hint="16+ characters"
+				hint="8+ characters"
 				error={form?.fieldErrors?.password}
 			/>
 

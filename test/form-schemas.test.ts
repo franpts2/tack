@@ -27,8 +27,18 @@ describe('auth form schemas', () => {
 
 		const errors = toFieldErrors(result.error.issues);
 		expect(errors.username).toMatch(/3–32/);
-		expect(errors.password).toMatch(/at least 16/);
+		expect(errors.password).toMatch(/at least 8/);
 		expect(errors.confirmPassword).toMatch(/do not match/);
+	});
+
+	it('accepts passwords at the minimum length', () => {
+		const result = registrationSchema.safeParse({
+			username: 'janedoe',
+			password: 'Tack-8ch',
+			confirmPassword: 'Tack-8ch'
+		});
+
+		expect(result.success).toBe(true);
 	});
 
 	it('accepts uppercase credentials when signing in', () => {

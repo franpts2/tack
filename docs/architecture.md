@@ -20,18 +20,18 @@ snapshots with optimistic concurrency.
 
 ## Module Boundaries
 
-| Area               | Modules                              | Responsibility                                                              |
-| ------------------ | ------------------------------------ | --------------------------------------------------------------------------- |
-| Domain model       | `src/lib/board.ts`                   | Type definitions and closed value sets                                      |
-| Domain policy      | `src/lib/workspace-policy.ts`        | Counts, lengths, geometry, and viewport limits                              |
-| Runtime schema     | `src/lib/workspace-schema.ts`        | Strict API validation and legacy persisted-row recognition                  |
-| Domain behavior    | `src/lib/board-layout.ts`            | Projection, layout mutation, and viewport fitting                           |
-| Initialization     | `src/lib/initial-workspace.ts`       | Seed workspace and legacy normalization                                     |
-| Wire contract      | `src/lib/workspace-contract.ts`      | API types, error codes, and runtime decoders                                |
-| Client persistence | `src/lib/client/`                    | HTTP transport and save state machine                                       |
-| Authentication     | `src/lib/server/auth/`               | Registration, account verification, cryptography, sessions, and rate limits |
-| Workspace storage  | `src/lib/server/workspace.ts`        | D1 initialization, serialization, and revision writes                       |
-| HTTP adapters      | `src/routes/`, `src/hooks.server.ts` | Request parsing, authentication gates, and responses                        |
+| Area               | Modules                              | Responsibility                                                                               |
+| ------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------- |
+| Domain model       | `src/lib/board.ts`                   | Type definitions and closed value sets                                                       |
+| Domain policy      | `src/lib/workspace-policy.ts`        | Counts, lengths, geometry, and viewport limits                                               |
+| Runtime schema     | `src/lib/workspace-schema.ts`        | Strict API validation and legacy persisted-row recognition                                   |
+| Domain behavior    | `src/lib/board-layout.ts`            | Projection, layout mutation, and viewport fitting                                            |
+| Initialization     | `src/lib/initial-workspace.ts`       | Seed workspace and legacy normalization                                                      |
+| Wire contract      | `src/lib/workspace-contract.ts`      | API types, error codes, and runtime decoders                                                 |
+| Client persistence | `src/lib/client/`                    | HTTP transport and save state machine                                                        |
+| Authentication     | `src/lib/server/auth/`               | Registration, form validation, account verification, cryptography, sessions, and rate limits |
+| Workspace storage  | `src/lib/server/workspace.ts`        | D1 initialization, serialization, and revision writes                                        |
+| HTTP adapters      | `src/routes/`, `src/hooks.server.ts` | Request parsing, authentication gates, and responses                                         |
 
 `src/lib/server/auth.ts` is a stable barrel for route imports. Internal authentication modules stay
 small so changes to rate limiting do not require navigating session or password code.
@@ -64,6 +64,7 @@ does not require a database.
 
 ## Security Model
 
+- Sign-in and registration fields are validated with Zod schemas derived from the shared auth policy.
 - Passwords are salted PBKDF2-SHA256 records created by registration or the account CLI.
 - Session tokens are random; only SHA-256 token hashes are stored in D1.
 - Cookies are `HttpOnly`, `SameSite=Strict`, and `Secure` over HTTPS.

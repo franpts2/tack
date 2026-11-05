@@ -109,6 +109,7 @@ accounts and their workspaces are in-memory too and reset with the server.
 - Database: Cloudflare D1
 - Motion: `motion` springs and transitions
 - Cryptography: Web Crypto (PBKDF2-SHA256, SHA-256)
+- Validation: Zod
 - Build tool: Vite 8
 - Testing: Vitest, Cloudflare Workers test pool and Playwright
 
@@ -132,7 +133,7 @@ tack/
 │   │   │   └── workspace/   ← sidebar and topbar chrome
 │   │   ├── motion/          ← springs, transitions, focus trap
 │   │   ├── server/
-│   │   │   ├── auth/        ← accounts, crypto, registration, sessions, rate limits
+│   │   │   ├── auth/        ← accounts, crypto, form schemas, registration, sessions, rate limits
 │   │   │   └── workspace.ts ← D1 reads and revision writes
 │   │   ├── board.ts         ← domain types and closed value sets
 │   │   ├── board-layout.ts  ← projection, layout mutation, viewport fitting

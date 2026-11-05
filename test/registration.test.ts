@@ -174,14 +174,27 @@ describe('public registration', () => {
 				{ username: uniqueUsername(), password: 'short', confirmPassword: 'short' },
 				`route-${crypto.randomUUID()}`
 			)
-		).resolves.toMatchObject({ status: 400, data: { weakPassword: true } });
+		).resolves.toMatchObject({
+			status: 400,
+			data: { fieldErrors: { password: expect.any(String) } }
+		});
+
+		await expect(
+			action({ username: 'x', password, confirmPassword: password }, `route-${crypto.randomUUID()}`)
+		).resolves.toMatchObject({
+			status: 400,
+			data: { fieldErrors: { username: expect.any(String) } }
+		});
 
 		await expect(
 			action(
 				{ username: uniqueUsername(), password, confirmPassword: `${password}-other` },
 				`route-${crypto.randomUUID()}`
 			)
-		).resolves.toMatchObject({ status: 400, data: { mismatch: true } });
+		).resolves.toMatchObject({
+			status: 400,
+			data: { fieldErrors: { confirmPassword: expect.any(String) } }
+		});
 	});
 
 	it('rejects oversized registration bodies and wrong media types', async () => {

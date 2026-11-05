@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import PasswordInput from '$lib/components/PasswordInput.svelte';
 	import { pop } from '$lib/motion/transitions';
 	import type { ActionData } from './$types';
 
@@ -8,21 +9,15 @@
 	let error = $derived(
 		form?.taken
 			? 'That username is already taken.'
-			: form?.invalidUsername
-				? 'Use 3–32 lowercase letters, numbers, hyphens or underscores.'
-				: form?.weakPassword
-					? 'Your password must be at least 16 characters.'
-					: form?.mismatch
-						? 'Those passwords do not match.'
-						: form?.rateLimited
-							? 'Too many attempts. Try again in an hour.'
-							: form?.tooLarge
-								? 'That sign-up request was too large. Please try again.'
-								: form?.unavailable
-									? 'Registration is not available right now.'
-									: form?.invalid
-										? 'Check your details and try again.'
-										: ''
+			: form?.rateLimited
+				? 'Too many attempts. Try again in an hour.'
+				: form?.tooLarge
+					? 'That sign-up request was too large. Please try again.'
+					: form?.unavailable
+						? 'Registration is not available right now.'
+						: form?.invalid
+							? 'Check your details and try again.'
+							: ''
 	);
 
 	const field =
@@ -86,32 +81,30 @@
 				autocomplete="username"
 				value={form?.username ?? ''}
 				required
-				aria-invalid={form?.taken || form?.invalidUsername ? 'true' : undefined}
+				aria-invalid={form?.taken || form?.fieldErrors?.username ? 'true' : undefined}
 			/>
 
-			<div class="flex items-baseline justify-between">
-				<label class="text-xs font-bold" for="password">Password</label>
-				<span class="text-2xs text-ink-3">16+ characters</span>
-			</div>
-			<input
+			{#if form?.fieldErrors?.username}
+				<p class="m-0 text-xs text-danger" transition:pop={{ from: 0.98 }}>
+					{form.fieldErrors.username}
+				</p>
+			{/if}
+
+			<PasswordInput
 				id="password"
-				class={field}
 				name="password"
-				type="password"
+				label="Password"
 				autocomplete="new-password"
-				required
-				aria-invalid={form?.weakPassword ? 'true' : undefined}
+				hint="16+ characters"
+				error={form?.fieldErrors?.password}
 			/>
 
-			<label class="text-xs font-bold" for="confirmPassword">Confirm password</label>
-			<input
+			<PasswordInput
 				id="confirmPassword"
-				class={field}
 				name="confirmPassword"
-				type="password"
+				label="Confirm password"
 				autocomplete="new-password"
-				required
-				aria-invalid={form?.mismatch ? 'true' : undefined}
+				error={form?.fieldErrors?.confirmPassword}
 			/>
 
 			{#if error}

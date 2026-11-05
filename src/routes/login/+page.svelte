@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
+	import PasswordInput from '$lib/components/PasswordInput.svelte';
 	import { pop } from '$lib/motion/transitions';
 	import type { ActionData } from './$types';
 
@@ -85,17 +86,21 @@
 				autocomplete="username"
 				value={form?.username ?? ''}
 				required
-				aria-invalid={form?.incorrect ? 'true' : undefined}
+				aria-invalid={form?.incorrect || form?.fieldErrors?.username ? 'true' : undefined}
 			/>
-			<label class="text-xs font-bold" for="password">Password</label>
-			<input
+
+			{#if form?.fieldErrors?.username}
+				<p class="m-0 text-xs text-danger" transition:pop={{ from: 0.98 }}>
+					{form.fieldErrors.username}
+				</p>
+			{/if}
+
+			<PasswordInput
 				id="password"
-				class={field}
 				name="password"
-				type="password"
+				label="Password"
 				autocomplete="current-password"
-				required
-				aria-invalid={form?.incorrect ? 'true' : undefined}
+				error={form?.fieldErrors?.password}
 			/>
 
 			{#if error}

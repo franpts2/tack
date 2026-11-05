@@ -13,6 +13,12 @@ test('creates an account and signs back in after logging out', async ({ page }) 
 	await page.getByLabel('Username').fill(username);
 	await page.getByLabel('Password', { exact: true }).fill(password);
 	await page.getByLabel('Confirm password').fill(password);
+
+	await page.getByLabel('Show password').first().click();
+	await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'text');
+	await page.getByLabel('Hide password').first().click();
+	await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'password');
+
 	await page.getByRole('button', { name: 'Create account' }).click();
 
 	await expect(page).toHaveURL('/');
@@ -26,7 +32,7 @@ test('creates an account and signs back in after logging out', async ({ page }) 
 	await page.waitForLoadState('networkidle');
 
 	await page.getByLabel('Username').fill(username);
-	await page.getByLabel('Password').fill(password);
+	await page.getByLabel('Password', { exact: true }).fill(password);
 	await page.getByRole('button', { name: 'Open workspace' }).click();
 
 	await expect(page).toHaveURL('/');

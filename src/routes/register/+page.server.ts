@@ -4,12 +4,12 @@ import {
 	consumeRegistrationAttempt,
 	createSession,
 	getAuthenticatedUser,
-	normalizeUsername,
 	registerAccount,
 	sessionCookie,
 	sessionCookieOptions
 } from '$lib/server/auth';
 import { authPolicy } from '$lib/server/auth-policy.js';
+import { registrationSchema, toFieldErrors } from '$lib/server/auth/form-schemas';
 import { hasMediaType } from '$lib/server/http';
 import { readRequestText, RequestBodyTooLargeError } from '$lib/server/request-body';
 import { error, fail, redirect } from '@sveltejs/kit';
@@ -44,33 +44,18 @@ export const actions: Actions = {
 		}
 
 		const form = new URLSearchParams(formBody);
-		const submittedUsername = form.get('username') ?? '';
-		const password = form.get('password');
-		const confirmation = form.get('confirmPassword');
-		if (
-			password === null ||
-			confirmation === null ||
-			submittedUsername.length > authPolicy.username.maxSubmittedLength ||
-			password.length > authPolicy.password.maxLength ||
-			confirmation.length > authPolicy.password.maxLength
-		) {
+		const parsed = registrationSchema.safeParse({
+			username: form.get('username') ?? '',
+			password: form.get('password') ?? '',
+			confirmPassword: form.get('confirmPassword') ?? ''
+		});
+		if (!parsed.success) {
 			return fail(400, {
-				invalid: true,
-				username: submittedUsername.slice(0, authPolicy.username.maxSubmittedLength)
+				fieldErrors: toFieldErrors(parsed.error.issues),
+				username: (form.get('username') ?? '').slice(0, authPolicy.username.maxSubmittedLength)
 			});
 		}
-		if (!normalizeUsername(submittedUsername)) {
-			return fail(400, { invalidUsername: true, username: submittedUsername });
-		}
-		if (
-			password.length < authPolicy.password.minLength ||
-			confirmation.length < authPolicy.password.minLength
-		) {
-			return fail(400, { weakPassword: true, username: submittedUsername });
-		}
-		if (password !== confirmation) {
-			return fail(400, { mismatch: true, username: submittedUsername });
-		}
+		const { username, password } = parsed.data;
 
 		let clientId: string | undefined;
 		try {
@@ -79,35 +64,41 @@ export const actions: Actions = {
 			clientId = request.headers.get('cf-connecting-ip') ?? undefined;
 		}
 		if (!clientId && dev) clientId = 'development';
-		if (!clientId) return fail(503, { unavailable: true, username: submittedUsername });
+		if (!clientId) return fail(503, { unavailable: true, username });
 
 		try {
-			if (!(await consumeRegistrationAttempt(platform, clientId, submittedUsername))) {
-				return fail(429, { rateLimited: true, username: submittedUsername });
+			if (!(await consumeRegistrationAttempt(platform, clientId, username))) {
+				return fail(429, { rateLimited: true, username });
 			}
 		} catch (cause) {
 			console.error('Failed to consume a registration attempt', cause);
-			return fail(503, { unavailable: true, username: submittedUsername });
+			return fail(503, { unavailable: true, username });
 		}
 
 		let registration;
 		try {
-			registration = await registerAccount(platform, submittedUsername, password);
+			registration = await registerAccount(platform, username, password);
 		} catch (cause) {
 			console.error('Failed to register an account', cause);
-			return fail(503, { unavailable: true, username: submittedUsername });
+			return fail(503, { unavailable: true, username });
 		}
 		if ('failure' in registration) {
 			if (registration.failure === 'taken') {
-				return fail(400, { taken: true, username: submittedUsername });
+				return fail(400, { taken: true, username });
 			}
 			if (registration.failure === 'invalid-username') {
-				return fail(400, { invalidUsername: true, username: submittedUsername });
+				const fieldErrors: Record<string, string> = {
+					username: 'Use 3–32 letters, numbers, hyphens or underscores.'
+				};
+				return fail(400, { fieldErrors, username });
 			}
 			if (registration.failure === 'invalid-password') {
-				return fail(400, { weakPassword: true, username: submittedUsername });
+				const fieldErrors: Record<string, string> = {
+					password: `Password must be at least ${authPolicy.password.minLength} characters.`
+				};
+				return fail(400, { fieldErrors, username });
 			}
-			return fail(503, { unavailable: true, username: submittedUsername });
+			return fail(503, { unavailable: true, username });
 		}
 
 		let token: string;
@@ -115,7 +106,7 @@ export const actions: Actions = {
 			token = await createSession(platform, registration.user);
 		} catch (cause) {
 			console.error('Failed to create an authenticated session', cause);
-			return fail(503, { unavailable: true, username: submittedUsername });
+			return fail(503, { unavailable: true, username });
 		}
 		cookies.set(sessionCookie, token, sessionCookieOptions(url.protocol === 'https:'));
 		redirect(303, '/');

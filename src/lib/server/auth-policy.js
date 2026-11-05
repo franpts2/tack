@@ -1,5 +1,6 @@
 const MILLISECONDS_PER_SECOND = 1_000;
 const MILLISECONDS_PER_MINUTE = 60_000;
+const MILLISECONDS_PER_HOUR = 60 * MILLISECONDS_PER_MINUTE;
 const SECONDS_PER_DAY = 86_400;
 const SESSION_DURATION_SECONDS = 30 * SECONDS_PER_DAY;
 
@@ -27,6 +28,14 @@ export const authPolicy = Object.freeze({
 		maxAttempts: Object.freeze({
 			perClientAndUsername: 10,
 			perClient: 50
+		})
+	}),
+	registrationRequest: Object.freeze({ maxBytes: 4_096 }),
+	registrationRateLimit: Object.freeze({
+		windowMilliseconds: MILLISECONDS_PER_HOUR,
+		maxAttempts: Object.freeze({
+			perClientAndUsername: 3,
+			perClient: 5
 		})
 	})
 });

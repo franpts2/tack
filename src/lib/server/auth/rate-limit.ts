@@ -3,6 +3,49 @@ import { authPolicy } from '../auth-policy.js';
 import { normalizeUsername } from './configuration';
 import { sha256 } from './crypto';
 
+interface AttemptLimits {
+	readonly perClient: number;
+	readonly perClientAndUsername: number;
+}
+
+interface AttemptRow {
+	attempt_count: number;
+}
+
+function recordAttempt(database: D1Database, key: string, resetAt: number) {
+	return database
+		.prepare(
+			`INSERT INTO login_attempts (client_key, attempt_count, reset_at) VALUES (?, 1, ?)
+			 ON CONFLICT(client_key) DO UPDATE SET
+			 attempt_count = login_attempts.attempt_count + 1
+			 RETURNING attempt_count`
+		)
+		.bind(key, resetAt)
+		.first<AttemptRow>();
+}
+
+async function consumeScopedAttempt(
+	database: D1Database,
+	clientKey: string,
+	accountKey: string,
+	resetAt: number,
+	limits: AttemptLimits
+): Promise<boolean> {
+	await database.prepare('DELETE FROM login_attempts WHERE reset_at <= ?').bind(Date.now()).run();
+	const clientAttempt = await recordAttempt(database, clientKey, resetAt);
+	if (!clientAttempt || clientAttempt.attempt_count > limits.perClient) return false;
+
+	const clientAndUsernameAttempt = await recordAttempt(database, accountKey, resetAt);
+	return Boolean(
+		clientAndUsernameAttempt &&
+		clientAndUsernameAttempt.attempt_count <= limits.perClientAndUsername
+	);
+}
+
+function rateLimitUsername(usernameInput: string): string {
+	return normalizeUsername(usernameInput) ?? usernameInput.trim().toLowerCase();
+}
+
 export async function consumeLoginAttempt(
 	platform: App.Platform | undefined,
 	clientId: string,
@@ -10,38 +53,38 @@ export async function consumeLoginAttempt(
 ): Promise<boolean> {
 	const database = platform?.env.DB;
 	if (!database) return dev;
-	const now = Date.now();
-	const resetAt = now + authPolicy.loginRateLimit.windowMilliseconds;
-	const username = normalizeUsername(usernameInput) ?? usernameInput.trim().toLowerCase();
+	const username = rateLimitUsername(usernameInput);
 
 	try {
-		await database.prepare('DELETE FROM login_attempts WHERE reset_at <= ?').bind(now).run();
-		const clientKey = await sha256(`client:${clientId}`);
-		const recordAttempt = (key: string) =>
-			database
-				.prepare(
-					`INSERT INTO login_attempts (client_key, attempt_count, reset_at) VALUES (?, 1, ?)
-					 ON CONFLICT(client_key) DO UPDATE SET
-					 attempt_count = login_attempts.attempt_count + 1
-					 RETURNING attempt_count`
-				)
-				.bind(key, resetAt)
-				.first<{ attempt_count: number }>();
-		const clientAttempt = await recordAttempt(clientKey);
-		if (
-			!clientAttempt ||
-			clientAttempt.attempt_count > authPolicy.loginRateLimit.maxAttempts.perClient
-		) {
-			return false;
-		}
-
-		const clientAndUsernameAttempt = await recordAttempt(
-			await sha256(`account:${clientId}:${username}`)
+		return await consumeScopedAttempt(
+			database,
+			await sha256(`client:${clientId}`),
+			await sha256(`account:${clientId}:${username}`),
+			Date.now() + authPolicy.loginRateLimit.windowMilliseconds,
+			authPolicy.loginRateLimit.maxAttempts
 		);
-		return Boolean(
-			clientAndUsernameAttempt &&
-			clientAndUsernameAttempt.attempt_count <=
-				authPolicy.loginRateLimit.maxAttempts.perClientAndUsername
+	} catch (error) {
+		if (dev) return true;
+		throw error;
+	}
+}
+
+export async function consumeRegistrationAttempt(
+	platform: App.Platform | undefined,
+	clientId: string,
+	usernameInput: string
+): Promise<boolean> {
+	const database = platform?.env.DB;
+	if (!database) return dev;
+	const username = rateLimitUsername(usernameInput);
+
+	try {
+		return await consumeScopedAttempt(
+			database,
+			await sha256(`signup-client:${clientId}`),
+			await sha256(`signup-account:${clientId}:${username}`),
+			Date.now() + authPolicy.registrationRateLimit.windowMilliseconds,
+			authPolicy.registrationRateLimit.maxAttempts
 		);
 	} catch (error) {
 		if (dev) return true;
@@ -56,7 +99,7 @@ export async function clearLoginAttempts(
 ): Promise<void> {
 	const database = platform?.env.DB;
 	if (!database) return;
-	const username = normalizeUsername(usernameInput) ?? usernameInput.trim().toLowerCase();
+	const username = rateLimitUsername(usernameInput);
 	try {
 		await database
 			.prepare('DELETE FROM login_attempts WHERE client_key = ?')

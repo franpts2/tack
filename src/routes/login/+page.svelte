@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { pop } from '$lib/motion/transitions';
 	import type { ActionData } from './$types';
@@ -112,6 +113,13 @@
 
 		<p class="mt-6 mb-0 text-center text-2xs text-ink-3">
 			Every account has its own private workspace.
+		</p>
+		<p class="mt-2 mb-0 text-center text-2xs text-ink-3">
+			New here?
+			<a
+				class="rounded-xs font-bold text-ink-2 focus-ring hover:text-ink"
+				href={resolve('/register')}>Create an account</a
+			>
 		</p>
 	</section>
 </main>

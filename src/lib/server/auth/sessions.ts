@@ -1,13 +1,9 @@
 import { dev } from '$app/environment';
 import type { Cookies } from '@sveltejs/kit';
 import { authPolicy } from '../auth-policy.js';
-import {
-	developmentAccount,
-	developmentUserId,
-	normalizeUsername,
-	sessionCookie
-} from './configuration';
+import { isDevelopmentUserId, sessionCookie } from './configuration';
 import { encodeBase64Url, equalConstantTime, sha256, sign } from './crypto';
+import { findDevelopmentAccountById } from './development-accounts';
 import type { AuthenticatedUser } from './types';
 
 const DEVELOPMENT_SESSION_SIGNING_SECRET = 'tack-development-session-secret';
@@ -20,29 +16,25 @@ interface SessionRow {
 
 function createDevelopmentSession(user: AuthenticatedUser): Promise<string> {
 	const expiresAt = Math.floor(Date.now() / 1000) + authPolicy.session.durationSeconds;
-	const payload = `${user.username}.${expiresAt.toString(36)}`;
+	const payload = `${user.id}.${expiresAt.toString(36)}`;
 	return sign(payload, DEVELOPMENT_SESSION_SIGNING_SECRET).then(
 		(signature) => `dev.${payload}.${signature}`
 	);
 }
 
 async function readDevelopmentSession(token: string): Promise<AuthenticatedUser | undefined> {
-	const [prefix, usernameInput, expiresInput, signature, extra] = token.split('.');
-	const username = normalizeUsername(usernameInput ?? '');
-	if (
-		prefix !== 'dev' ||
-		username !== developmentAccount.username ||
-		!expiresInput ||
-		!signature ||
-		extra
-	) {
-		return undefined;
-	}
+	const [prefix, userId, expiresInput, signature, extra] = token.split('.');
+	if (prefix !== 'dev' || !userId || !expiresInput || !signature || extra) return undefined;
+
 	const expiresAt = Number.parseInt(expiresInput, 36);
 	if (!Number.isFinite(expiresAt) || expiresAt <= Math.floor(Date.now() / 1000)) return undefined;
-	const expected = await sign(`${username}.${expiresInput}`, DEVELOPMENT_SESSION_SIGNING_SECRET);
+
+	const account = await findDevelopmentAccountById(userId);
+	if (!account) return undefined;
+
+	const expected = await sign(`${userId}.${expiresInput}`, DEVELOPMENT_SESSION_SIGNING_SECRET);
 	return equalConstantTime(signature, expected)
-		? { id: developmentUserId, username, sessionVersion: 1 }
+		? { id: account.id, username: account.username, sessionVersion: account.sessionVersion }
 		: undefined;
 }
 
@@ -51,7 +43,7 @@ export async function createSession(
 	user: AuthenticatedUser
 ): Promise<string> {
 	const database = platform?.env.DB;
-	if (database && user.id !== developmentUserId) {
+	if (database && !isDevelopmentUserId(user.id)) {
 		const token = encodeBase64Url(crypto.getRandomValues(new Uint8Array(32)));
 		const now = Date.now();
 		await database.batch([
@@ -72,7 +64,7 @@ export async function createSession(
 		return token;
 	}
 
-	if (dev && user.id === developmentUserId) return createDevelopmentSession(user);
+	if (dev && isDevelopmentUserId(user.id)) return createDevelopmentSession(user);
 	throw new Error('D1 authentication is not configured');
 }
 

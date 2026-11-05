@@ -41,6 +41,13 @@ describe('authentication routes', () => {
 		expect(page.resolve).not.toHaveBeenCalled();
 	});
 
+	it('lets unauthenticated visitors reach the registration page', async () => {
+		const registration = handleRequest('https://tack.test/register', createCookies());
+
+		await expect(registration.response).resolves.toMatchObject({ status: 200 });
+		expect(registration.resolve).toHaveBeenCalledOnce();
+	});
+
 	it('adds the authenticated identity to locals before resolving', async () => {
 		const fixture = await seedUser();
 		const user = await authenticateAccount(platform, fixture.username, fixture.password);

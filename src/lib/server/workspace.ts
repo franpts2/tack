@@ -1,7 +1,7 @@
 import { dev } from '$app/environment';
 import type { WorkspaceState } from '$lib/board';
 import { createInitialWorkspace, normalizeWorkspace } from '$lib/initial-workspace';
-import { developmentUserId } from '$lib/server/auth';
+import { isDevelopmentUserId } from '$lib/server/auth';
 import { workspaceApi } from '$lib/workspace-contract';
 import { isPersistedWorkspaceState } from '$lib/workspace-schema';
 
@@ -17,8 +17,21 @@ export interface LoadedWorkspace {
 
 export class WorkspaceTooLargeError extends Error {}
 
-let developmentWorkspace = createInitialWorkspace();
-let developmentRevision = 1;
+interface DevelopmentWorkspace {
+	workspace: WorkspaceState;
+	revision: number;
+}
+
+const developmentWorkspaces = new Map<string, DevelopmentWorkspace>();
+
+function getDevelopmentWorkspace(userId: string): DevelopmentWorkspace {
+	let entry = developmentWorkspaces.get(userId);
+	if (!entry) {
+		entry = { workspace: createInitialWorkspace(), revision: 1 };
+		developmentWorkspaces.set(userId, entry);
+	}
+	return entry;
+}
 
 function parseWorkspace(value: string): WorkspaceState | undefined {
 	try {
@@ -41,8 +54,9 @@ export async function loadWorkspace(
 	platform: App.Platform | undefined,
 	userId: string
 ): Promise<LoadedWorkspace> {
-	if (dev && userId === developmentUserId) {
-		return { workspace: structuredClone(developmentWorkspace), revision: developmentRevision };
+	if (dev && isDevelopmentUserId(userId)) {
+		const entry = getDevelopmentWorkspace(userId);
+		return { workspace: structuredClone(entry.workspace), revision: entry.revision };
 	}
 	const database = platform?.env.DB;
 	if (!database) throw new Error('D1 workspace storage is not configured');
@@ -87,16 +101,17 @@ export async function saveWorkspace(
 ): Promise<number | undefined> {
 	const normalized = normalizeWorkspace(workspace);
 	const serialized = serializeWorkspace(normalized);
-	if (dev && userId === developmentUserId) {
-		if (expectedRevision !== developmentRevision) {
-			return developmentRevision === expectedRevision + 1 &&
-				serializeWorkspace(developmentWorkspace) === serialized
-				? developmentRevision
+	if (dev && isDevelopmentUserId(userId)) {
+		const entry = getDevelopmentWorkspace(userId);
+		if (expectedRevision !== entry.revision) {
+			return entry.revision === expectedRevision + 1 &&
+				serializeWorkspace(entry.workspace) === serialized
+				? entry.revision
 				: undefined;
 		}
-		developmentWorkspace = structuredClone(normalized);
-		developmentRevision += 1;
-		return developmentRevision;
+		entry.workspace = structuredClone(normalized);
+		entry.revision += 1;
+		return entry.revision;
 	}
 	const database = platform?.env.DB;
 	if (!database) throw new Error('D1 workspace storage is not configured');

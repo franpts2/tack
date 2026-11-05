@@ -1,5 +1,6 @@
 # Tack - Spatial Notes Workspace
 
+[![Live site](https://img.shields.io/badge/Live_Site-tack.franciscaportugal2005.workers.dev-c8673b)](https://tack.franciscaportugal2005.workers.dev)
 [![CI and deploy](https://github.com/franpts2/tack/actions/workflows/deploy.yml/badge.svg)](https://github.com/franpts2/tack/actions/workflows/deploy.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 

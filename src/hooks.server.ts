@@ -1,7 +1,7 @@
 import { authIsConfigured, getAuthenticatedUser } from '$lib/server/auth';
 import { redirect, type Handle } from '@sveltejs/kit';
 
-const publicPaths = new Set(['/login', '/register']);
+const publicPaths = new Set(['/login', '/register', '/forgot-password']);
 
 export const handle: Handle = async ({ event, resolve }) => {
 	if (publicPaths.has(event.url.pathname)) return resolve(event);
@@ -26,5 +26,6 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	event.locals.userId = user.id;
 	event.locals.username = user.username;
+	event.locals.sessionVersion = user.sessionVersion;
 	return resolve(event);
 };

@@ -46,16 +46,24 @@ describe('public registration', () => {
 
 		expect(result.user.username).toBe(username);
 		expect(result.user.sessionVersion).toBe(1);
+		expect(result.recoveryCode).toMatch(/^[0-9A-F]{4}(-[0-9A-F]{4}){7}$/);
 
 		const row = await env.DB.prepare(
-			`SELECT password_hash, password_salt, password_iterations
+			`SELECT password_hash, password_salt, password_iterations, recovery_code_hash
 			 FROM users WHERE id = ?`
 		)
 			.bind(result.user.id)
-			.first<{ password_hash: string; password_salt: string; password_iterations: number }>();
+			.first<{
+				password_hash: string;
+				password_salt: string;
+				password_iterations: number;
+				recovery_code_hash: string | null;
+			}>();
 		expect(row?.password_hash).not.toBe(password);
 		expect(row?.password_salt).not.toBe('');
 		expect(row?.password_iterations).toBe(100_000);
+		expect(row?.recovery_code_hash).toBeTruthy();
+		expect(row?.recovery_code_hash).not.toBe(result.recoveryCode);
 
 		await expect(authenticateAccount(platform, username, password)).resolves.toEqual(result.user);
 
@@ -120,30 +128,25 @@ describe('public registration', () => {
 		await expect(consumeLoginAttempt(platform, clientId, username)).resolves.toBe(true);
 	});
 
-	it('registers, signs in, and redirects through the form action', async () => {
+	it('registers, signs in, and returns a recovery code through the form action', async () => {
 		const username = uniqueUsername();
 		const cookies = { set: vi.fn() } as unknown as Cookies;
 
-		let response: unknown;
-		try {
-			response = await registerActions.default({
-				cookies,
-				getClientAddress: () => `route-${crypto.randomUUID()}`,
-				platform,
-				request: registerRequest(
-					new URLSearchParams({
-						username,
-						password,
-						confirmPassword: password
-					}).toString()
-				),
-				url: new URL('https://tack.test/register')
-			} as Parameters<typeof registerActions.default>[0]);
-		} catch (cause) {
-			response = cause;
-		}
+		const response = await registerActions.default({
+			cookies,
+			getClientAddress: () => `route-${crypto.randomUUID()}`,
+			platform,
+			request: registerRequest(
+				new URLSearchParams({
+					username,
+					password,
+					confirmPassword: password
+				}).toString()
+			),
+			url: new URL('https://tack.test/register')
+		} as Parameters<typeof registerActions.default>[0]);
 
-		expect(response).toMatchObject({ status: 303, location: '/' });
+		expect(response).toMatchObject({ username, recoveryCode: expect.any(String) });
 		expect(cookies.set).toHaveBeenCalledWith(
 			sessionCookie,
 			expect.any(String),
@@ -231,13 +234,13 @@ describe('public registration', () => {
 				cookies: cookiesWithSession(token),
 				platform
 			} as Parameters<typeof loadRegisterPage>[0])
-		).rejects.toMatchObject({ status: 303, location: '/' });
+		).resolves.toEqual({ signedIn: true });
 
 		await expect(
 			loadRegisterPage({
 				cookies: cookiesWithSession(),
 				platform
 			} as Parameters<typeof loadRegisterPage>[0])
-		).resolves.toBeUndefined();
+		).resolves.toEqual({ signedIn: false });
 	});
 });

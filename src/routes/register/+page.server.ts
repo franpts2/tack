@@ -12,7 +12,7 @@ import { authPolicy } from '$lib/server/auth-policy.js';
 import { registrationSchema, toFieldErrors } from '$lib/server/auth/form-schemas';
 import { hasMediaType } from '$lib/server/http';
 import { readRequestText, RequestBodyTooLargeError } from '$lib/server/request-body';
-import { error, fail, redirect } from '@sveltejs/kit';
+import { error, fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ cookies, platform }) => {
@@ -23,7 +23,7 @@ export const load: PageServerLoad = async ({ cookies, platform }) => {
 		console.error('Failed to read an authenticated session', cause);
 		error(503, 'Authentication is temporarily unavailable');
 	}
-	if (user) redirect(303, '/');
+	return { signedIn: Boolean(user) };
 };
 
 export const actions: Actions = {
@@ -109,6 +109,6 @@ export const actions: Actions = {
 			return fail(503, { unavailable: true, username });
 		}
 		cookies.set(sessionCookie, token, sessionCookieOptions(url.protocol === 'https:'));
-		redirect(303, '/');
+		return { recoveryCode: registration.recoveryCode, username };
 	}
 };

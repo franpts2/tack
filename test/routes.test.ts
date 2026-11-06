@@ -41,11 +41,13 @@ describe('authentication routes', () => {
 		expect(page.resolve).not.toHaveBeenCalled();
 	});
 
-	it('lets unauthenticated visitors reach the registration page', async () => {
-		const registration = handleRequest('https://tack.test/register', createCookies());
+	it('lets unauthenticated visitors reach the public auth pages', async () => {
+		for (const path of ['/register', '/forgot-password']) {
+			const request = handleRequest(`https://tack.test${path}`, createCookies());
 
-		await expect(registration.response).resolves.toMatchObject({ status: 200 });
-		expect(registration.resolve).toHaveBeenCalledOnce();
+			await expect(request.response).resolves.toMatchObject({ status: 200 });
+			expect(request.resolve).toHaveBeenCalledOnce();
+		}
 	});
 
 	it('adds the authenticated identity to locals before resolving', async () => {
@@ -55,7 +57,11 @@ describe('authentication routes', () => {
 		const request = handleRequest('https://tack.test/', createCookies(token));
 
 		await expect(request.response).resolves.toMatchObject({ status: 200 });
-		expect(request.event.locals).toEqual({ userId: fixture.id, username: fixture.username });
+		expect(request.event.locals).toEqual({
+			userId: fixture.id,
+			username: fixture.username,
+			sessionVersion: 1
+		});
 		expect(request.resolve).toHaveBeenCalledOnce();
 	});
 

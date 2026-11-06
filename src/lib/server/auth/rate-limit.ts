@@ -92,6 +92,29 @@ export async function consumeRegistrationAttempt(
 	}
 }
 
+export async function consumePasswordResetAttempt(
+	platform: App.Platform | undefined,
+	clientId: string,
+	usernameInput: string
+): Promise<boolean> {
+	const database = platform?.env.DB;
+	if (!database) return dev;
+	const username = rateLimitUsername(usernameInput);
+
+	try {
+		return await consumeScopedAttempt(
+			database,
+			await sha256(`reset-client:${clientId}`),
+			await sha256(`reset-account:${clientId}:${username}`),
+			Date.now() + authPolicy.passwordResetRateLimit.windowMilliseconds,
+			authPolicy.passwordResetRateLimit.maxAttempts
+		);
+	} catch (error) {
+		if (dev) return true;
+		throw error;
+	}
+}
+
 export async function clearLoginAttempts(
 	platform: App.Platform | undefined,
 	clientId: string,

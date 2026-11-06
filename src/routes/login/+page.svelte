@@ -126,5 +126,12 @@
 				href={resolve('/register')}>Create an account</a
 			>
 		</p>
+		<p class="mt-2 mb-0 text-center text-2xs text-ink-3">
+			Forgot your password?
+			<a
+				class="rounded-xs font-bold text-ink-2 focus-ring hover:text-ink"
+				href={resolve('/forgot-password')}>Use a recovery code</a
+			>
+		</p>
 	</section>
 </main>

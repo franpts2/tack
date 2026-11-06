@@ -3,11 +3,13 @@ import { authPolicy } from '../auth-policy.js';
 import { normalizeUsername } from './configuration';
 import { createPasswordRecord } from './crypto';
 import { createDevelopmentAccount } from './development-accounts';
+import { createRecoveryCode, hashRecoveryCode } from './recovery-code';
 import type { AuthenticatedUser } from './types';
 
 export type RegistrationFailure = 'invalid-username' | 'invalid-password' | 'taken' | 'unavailable';
 
-export type RegistrationResult = { user: AuthenticatedUser } | { failure: RegistrationFailure };
+export type RegistrationResult =
+	{ user: AuthenticatedUser; recoveryCode: string } | { failure: RegistrationFailure };
 
 export async function registerAccount(
 	platform: App.Platform | undefined,
@@ -24,6 +26,8 @@ export async function registerAccount(
 	}
 
 	const database = platform?.env.DB;
+	const recoveryCode = createRecoveryCode();
+	const recoveryCodeHash = await hashRecoveryCode(recoveryCode);
 	if (database) {
 		try {
 			const record = await createPasswordRecord(password);
@@ -31,14 +35,23 @@ export async function registerAccount(
 			const result = await database
 				.prepare(
 					`INSERT INTO users (
-						id, username, password_salt, password_hash, password_iterations, session_version, created_at
-					) VALUES (?, ?, ?, ?, ?, 1, ?)
+						id, username, password_salt, password_hash, password_iterations,
+						session_version, recovery_code_hash, created_at
+					) VALUES (?, ?, ?, ?, ?, 1, ?, ?)
 					ON CONFLICT DO NOTHING`
 				)
-				.bind(id, username, record.salt, record.hash, record.iterations, Date.now())
+				.bind(
+					id,
+					username,
+					record.salt,
+					record.hash,
+					record.iterations,
+					recoveryCodeHash,
+					Date.now()
+				)
 				.run();
 			return result.meta.changes === 1
-				? { user: { id, username, sessionVersion: 1 } }
+				? { user: { id, username, sessionVersion: 1 }, recoveryCode }
 				: { failure: 'taken' };
 		} catch (error) {
 			// `vite dev` exposes the D1 binding before its local migrations have
@@ -48,14 +61,15 @@ export async function registerAccount(
 	}
 
 	if (dev) {
-		const account = await createDevelopmentAccount(username, password);
+		const account = await createDevelopmentAccount(username, password, recoveryCodeHash);
 		return account
 			? {
 					user: {
 						id: account.id,
 						username: account.username,
 						sessionVersion: account.sessionVersion
-					}
+					},
+					recoveryCode
 				}
 			: { failure: 'taken' };
 	}

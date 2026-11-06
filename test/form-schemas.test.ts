@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { loginSchema, registrationSchema, toFieldErrors } from '$lib/server/auth/form-schemas';
+import {
+	changePasswordSchema,
+	loginSchema,
+	passwordResetSchema,
+	registrationSchema,
+	toFieldErrors
+} from '$lib/server/auth/form-schemas';
 
 const password = 'Correct-Horse-Battery-Staple';
 
@@ -62,5 +68,42 @@ describe('auth form schemas', () => {
 		const errors = toFieldErrors(result.error.issues);
 		expect(errors.username).toBe('Enter your username.');
 		expect(errors.password).toBe('Enter your password.');
+	});
+
+	it('validates password reset forms', () => {
+		const valid = passwordResetSchema.safeParse({
+			username: '  JaneDoe ',
+			recoveryCode: 'ABCD-EF01-2345-6789-ABCD-EF01-2345-6789',
+			password,
+			confirmPassword: password
+		});
+		expect(valid.success).toBe(true);
+		if (valid.success) expect(valid.data.username).toBe('janedoe');
+
+		const invalid = passwordResetSchema.safeParse({
+			username: 'janedoe',
+			recoveryCode: 'not-a-code',
+			password,
+			confirmPassword: `${password}-other`
+		});
+		expect(invalid.success).toBe(false);
+		if (invalid.success) return;
+
+		const errors = toFieldErrors(invalid.error.issues);
+		expect(errors.recoveryCode).toMatch(/valid recovery code/);
+		expect(errors.confirmPassword).toMatch(/do not match/);
+	});
+
+	it('validates password change forms', () => {
+		const result = changePasswordSchema.safeParse({
+			currentPassword: '',
+			password,
+			confirmPassword: password
+		});
+		expect(result.success).toBe(false);
+		if (result.success) return;
+
+		const errors = toFieldErrors(result.error.issues);
+		expect(errors.currentPassword).toBe('Enter your current password.');
 	});
 });

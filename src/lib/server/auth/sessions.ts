@@ -16,23 +16,35 @@ interface SessionRow {
 
 function createDevelopmentSession(user: AuthenticatedUser): Promise<string> {
 	const expiresAt = Math.floor(Date.now() / 1000) + authPolicy.session.durationSeconds;
-	const payload = `${user.id}.${expiresAt.toString(36)}`;
+	const payload = `${user.id}.${user.sessionVersion}.${expiresAt.toString(36)}`;
 	return sign(payload, DEVELOPMENT_SESSION_SIGNING_SECRET).then(
 		(signature) => `dev.${payload}.${signature}`
 	);
 }
 
 async function readDevelopmentSession(token: string): Promise<AuthenticatedUser | undefined> {
-	const [prefix, userId, expiresInput, signature, extra] = token.split('.');
-	if (prefix !== 'dev' || !userId || !expiresInput || !signature || extra) return undefined;
+	const [prefix, userId, versionInput, expiresInput, signature, extra] = token.split('.');
+	if (prefix !== 'dev' || !userId || !versionInput || !expiresInput || !signature || extra) {
+		return undefined;
+	}
 
+	const sessionVersion = Number.parseInt(versionInput, 10);
 	const expiresAt = Number.parseInt(expiresInput, 36);
-	if (!Number.isFinite(expiresAt) || expiresAt <= Math.floor(Date.now() / 1000)) return undefined;
+	if (
+		!Number.isInteger(sessionVersion) ||
+		!Number.isFinite(expiresAt) ||
+		expiresAt <= Math.floor(Date.now() / 1000)
+	) {
+		return undefined;
+	}
 
 	const account = await findDevelopmentAccountById(userId);
-	if (!account) return undefined;
+	if (!account || account.sessionVersion !== sessionVersion) return undefined;
 
-	const expected = await sign(`${userId}.${expiresInput}`, DEVELOPMENT_SESSION_SIGNING_SECRET);
+	const expected = await sign(
+		`${userId}.${versionInput}.${expiresInput}`,
+		DEVELOPMENT_SESSION_SIGNING_SECRET
+	);
 	return equalConstantTime(signature, expected)
 		? { id: account.id, username: account.username, sessionVersion: account.sessionVersion }
 		: undefined;

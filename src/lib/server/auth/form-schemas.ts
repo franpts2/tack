@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { authPolicy } from '../auth-policy.js';
+import { normalizeRecoveryCode } from './recovery-code';
 
 const passwordMaxMessage = `Password cannot exceed ${authPolicy.password.maxLength} characters.`;
 
@@ -46,8 +47,42 @@ export const registrationSchema = z
 		path: ['confirmPassword']
 	});
 
+export const passwordResetSchema = z
+	.object({
+		username: loginUsername,
+		recoveryCode: z
+			.string()
+			.min(1, 'Enter your recovery code.')
+			.max(authPolicy.recoveryCode.maxSubmittedLength, 'Recovery code is too long.')
+			.refine((value) => normalizeRecoveryCode(value) !== undefined, {
+				message: 'Enter a valid recovery code.'
+			}),
+		password: registrationPassword,
+		confirmPassword: z.string().max(authPolicy.password.maxLength, passwordMaxMessage)
+	})
+	.refine((value) => value.password === value.confirmPassword, {
+		message: 'Passwords do not match.',
+		path: ['confirmPassword']
+	});
+
+export const changePasswordSchema = z
+	.object({
+		currentPassword: z
+			.string()
+			.min(1, 'Enter your current password.')
+			.max(authPolicy.password.maxLength, passwordMaxMessage),
+		password: registrationPassword,
+		confirmPassword: z.string().max(authPolicy.password.maxLength, passwordMaxMessage)
+	})
+	.refine((value) => value.password === value.confirmPassword, {
+		message: 'Passwords do not match.',
+		path: ['confirmPassword']
+	});
+
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RegistrationInput = z.infer<typeof registrationSchema>;
+export type PasswordResetInput = z.infer<typeof passwordResetSchema>;
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 
 export function toFieldErrors(
 	issues: ReadonlyArray<{ path: PropertyKey[]; message: string }>

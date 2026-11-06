@@ -54,8 +54,12 @@ newer work.
   conflict instead of clobbering data.
 - **Self-serve accounts** — create an account from the sign-in screen, then sign in
   to your own private workspace.
+- **Recovery codes and password changes** — save the one-time code shown at signup,
+  use it to reset a forgotten password, or rotate your password from the account
+  page while signed in.
 - **Hardened authentication** — salted PBKDF2-SHA256 passwords, hashed session
-  tokens, strict cookies, bounded login attempts and separate registration limits.
+  tokens, hashed recovery codes, strict cookies, bounded login attempts and
+  separate registration and reset limits.
 - **Light and dark appearance** — follow the system or pin a preference; every
   colour is a `light-dark()` pair.
 - **Responsive workspace** — the sidebar becomes a drawer and the canvas tools move
@@ -120,7 +124,8 @@ tack/
 ├── docs/
 │   └── architecture.md  ← request flow, module boundaries, persistence, security
 ├── migrations/
-│   └── 0001_initial.sql
+│   ├── 0001_initial.sql
+│   └── 0002_recovery_codes.sql
 ├── scripts/
 │   ├── generate-worker-types.mjs
 │   └── manage-user.mjs
@@ -133,7 +138,7 @@ tack/
 │   │   │   └── workspace/   ← sidebar and topbar chrome
 │   │   ├── motion/          ← springs, transitions, focus trap
 │   │   ├── server/
-│   │   │   ├── auth/        ← accounts, crypto, form schemas, registration, sessions, rate limits
+│   │   │   ├── auth/        ← accounts, crypto, passwords, recovery codes, schemas, sessions
 │   │   │   └── workspace.ts ← D1 reads and revision writes
 │   │   ├── board.ts         ← domain types and closed value sets
 │   │   ├── board-layout.ts  ← projection, layout mutation, viewport fitting
@@ -143,7 +148,9 @@ tack/
 │   │   ├── workspace-policy.ts
 │   │   └── workspace-schema.ts
 │   ├── routes/
+│   │   ├── account/         ← signed-in password change
 │   │   ├── api/workspace/   ← authenticated workspace endpoint
+│   │   ├── forgot-password/ ← recovery-code reset
 │   │   ├── login/
 │   │   ├── register/
 │   │   ├── +layout.svelte
@@ -154,7 +161,7 @@ tack/
 │   └── hooks.server.ts
 ├── static/
 ├── test/
-│   ├── e2e/                 ← auth, signup, board and mobile browser tests
+│   ├── e2e/                 ← auth, recovery, board and mobile browser tests
 │   └── *.test.ts            ← domain, sync, auth and D1 tests
 ├── worker-configuration.d.ts
 ├── package.json
@@ -214,9 +221,10 @@ npm run user:create -- johndoe --local
 
 ## Account Management
 
-Accounts can register themselves from the sign-in screen. The CLI remains for
-administrative creation and password recovery. Every command requires an explicit
-`--local` or `--remote` target:
+Accounts can register themselves from the sign-in screen. New accounts receive a
+one-time recovery code for `/forgot-password`, and signed-in users can rotate their
+password and code from `/account`. The CLI remains for administrative creation and
+recovery. Every command requires an explicit `--local` or `--remote` target:
 
 ```bash
 npm run user:create -- johndoe --remote
@@ -252,7 +260,7 @@ and `CLOUDFLARE_ACCOUNT_ID`.
 - [x] Revision-aware autosave with retries and conflict detection
 - [x] Hardened authentication, session revocation and login rate limits
 - [x] Self-serve account registration
-- [ ] Self-serve password recovery
+- [x] Recovery codes, self-serve password reset and signed-in password changes
 - [x] Responsive layout, light/dark themes and browser coverage
 - [x] Deployment to Cloudflare Workers with D1
 - [ ] Search across boards and notes

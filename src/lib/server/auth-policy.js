@@ -39,5 +39,13 @@ export const authPolicy = Object.freeze({
 			perClientAndUsername: 3,
 			perClient: 5
 		})
-	})
+	}),
+	passwordResetRateLimit: Object.freeze({
+		windowMilliseconds: 15 * MILLISECONDS_PER_MINUTE,
+		maxAttempts: Object.freeze({
+			perClientAndUsername: 5,
+			perClient: 15
+		})
+	}),
+	recoveryCode: Object.freeze({ maxSubmittedLength: 64 })
 });

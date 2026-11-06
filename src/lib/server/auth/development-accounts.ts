@@ -1,6 +1,7 @@
 import { dev } from '$app/environment';
 import { developmentAccount, developmentUserId, developmentUserIdPrefix } from './configuration';
 import { createPasswordRecord, derivePassword, equalConstantTime } from './crypto';
+import type { PasswordRecord } from './crypto';
 
 export interface DevelopmentAccountRecord {
 	id: string;
@@ -9,6 +10,7 @@ export interface DevelopmentAccountRecord {
 	passwordHash: string;
 	passwordIterations: number;
 	sessionVersion: number;
+	recoveryCodeHash?: string;
 }
 
 const accounts = new Map<string, DevelopmentAccountRecord>();
@@ -57,7 +59,8 @@ export async function verifyDevelopmentPassword(
 
 export async function createDevelopmentAccount(
 	username: string,
-	password: string
+	password: string,
+	recoveryCodeHash?: string
 ): Promise<DevelopmentAccountRecord | undefined> {
 	if (!dev) return undefined;
 	await ensureSeeded();
@@ -74,8 +77,27 @@ export async function createDevelopmentAccount(
 		passwordSalt: record.salt,
 		passwordHash: record.hash,
 		passwordIterations: record.iterations,
-		sessionVersion: 1
+		sessionVersion: 1,
+		recoveryCodeHash
 	};
 	accounts.set(account.id, account);
 	return account;
+}
+
+export async function updateDevelopmentPassword(
+	id: string,
+	password: PasswordRecord,
+	recoveryCodeHash: string
+): Promise<number | undefined> {
+	if (!dev) return undefined;
+	await ensureSeeded();
+	const account = accounts.get(id);
+	if (!account) return undefined;
+
+	account.passwordSalt = password.salt;
+	account.passwordHash = password.hash;
+	account.passwordIterations = password.iterations;
+	account.recoveryCodeHash = recoveryCodeHash;
+	account.sessionVersion += 1;
+	return account.sessionVersion;
 }

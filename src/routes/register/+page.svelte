@@ -2,9 +2,19 @@
 	import { resolve } from '$app/paths';
 	import PasswordInput from '$lib/components/PasswordInput.svelte';
 	import { pop } from '$lib/motion/transitions';
-	import type { ActionData } from './$types';
+	import type { ActionData, PageData } from './$types';
 
-	let { form }: { form: ActionData } = $props();
+	let { data, form }: { data: PageData; form: ActionData } = $props();
+	let copied = $state(false);
+
+	async function copyRecoveryCode(code: string) {
+		try {
+			await navigator.clipboard.writeText(code);
+			copied = true;
+		} catch {
+			copied = false;
+		}
+	}
 
 	let error = $derived(
 		form?.taken
@@ -71,60 +81,108 @@
 			<p class="mt-3.5 mb-0 text-base text-ink-2">Create an account to keep your boards private.</p>
 		</div>
 
-		<form class="grid gap-2.5" method="POST">
-			<label class="text-xs font-bold" for="username">Username</label>
-			<input
-				id="username"
-				class={field}
-				name="username"
-				type="text"
-				autocomplete="username"
-				value={form?.username ?? ''}
-				required
-				aria-invalid={form?.taken || form?.fieldErrors?.username ? 'true' : undefined}
-			/>
-
-			{#if form?.fieldErrors?.username}
-				<p class="m-0 text-xs text-danger" transition:pop={{ from: 0.98 }}>
-					{form.fieldErrors.username}
+		{#if form?.recoveryCode}
+			{@const recoveryCode = form.recoveryCode}
+			<div class="mt-2" transition:pop={{ from: 0.98 }}>
+				<p class="m-0 mb-2 text-2xs font-bold tracking-[0.15em] text-ok uppercase">
+					Account created
 				</p>
-			{/if}
+				<h2 class="m-0 text-xl font-semibold text-ink">Save your recovery code.</h2>
+				<p class="mt-3 mb-4 text-base text-ink-2">
+					This is the only time we will show it. Use it if you ever forget your password.
+				</p>
+				<code
+					data-testid="recovery-code"
+					class="block rounded-md border border-line bg-surface-2 p-3 font-mono text-sm
+						tracking-[0.08em] text-ink select-all">{recoveryCode}</code
+				>
+				<button
+					class="mt-3 h-10 w-full press cursor-pointer rounded-md border border-line bg-surface
+						text-xs font-bold text-ink focus-ring transition-colors duration-150
+						hover:bg-surface-2"
+					type="button"
+					onclick={() => copyRecoveryCode(recoveryCode)}
+				>
+					{copied ? 'Copied to clipboard' : 'Copy recovery code'}
+				</button>
+				<a
+					class="mt-2.5 grid h-12 press place-items-center rounded-md bg-accent font-bold
+						text-on-accent no-underline focus-ring transition-colors duration-150 hover:bg-accent-hover"
+					href={resolve('/')}
+				>
+					Continue to workspace
+				</a>
+			</div>
+		{:else if data.signedIn}
+			<div class="mt-2" transition:pop={{ from: 0.98 }}>
+				<p class="m-0 mb-2 text-2xs font-bold tracking-[0.15em] text-ok uppercase">Signed in</p>
+				<h2 class="m-0 text-xl font-semibold text-ink">You already have a workspace.</h2>
+				<p class="mt-3 mb-5 text-base text-ink-2">Continue where you left off.</p>
+				<a
+					class="grid h-12 press place-items-center rounded-md bg-accent font-bold
+						text-on-accent no-underline focus-ring transition-colors duration-150 hover:bg-accent-hover"
+					href={resolve('/')}
+				>
+					Continue to workspace
+				</a>
+			</div>
+		{:else}
+			<form class="grid gap-2.5" method="POST">
+				<label class="text-xs font-bold" for="username">Username</label>
+				<input
+					id="username"
+					class={field}
+					name="username"
+					type="text"
+					autocomplete="username"
+					value={form?.username ?? ''}
+					required
+					aria-invalid={form?.taken || form?.fieldErrors?.username ? 'true' : undefined}
+				/>
 
-			<PasswordInput
-				id="password"
-				name="password"
-				label="Password"
-				autocomplete="new-password"
-				hint="8+ characters"
-				error={form?.fieldErrors?.password}
-			/>
+				{#if form?.fieldErrors?.username}
+					<p class="m-0 text-xs text-danger" transition:pop={{ from: 0.98 }}>
+						{form.fieldErrors.username}
+					</p>
+				{/if}
 
-			<PasswordInput
-				id="confirmPassword"
-				name="confirmPassword"
-				label="Confirm password"
-				autocomplete="new-password"
-				error={form?.fieldErrors?.confirmPassword}
-			/>
+				<PasswordInput
+					id="password"
+					name="password"
+					label="Password"
+					autocomplete="new-password"
+					hint="8+ characters"
+					error={form?.fieldErrors?.password}
+				/>
 
-			{#if error}
-				<p class="m-0 text-xs text-danger" transition:pop={{ from: 0.98 }}>{error}</p>
-			{/if}
+				<PasswordInput
+					id="confirmPassword"
+					name="confirmPassword"
+					label="Confirm password"
+					autocomplete="new-password"
+					error={form?.fieldErrors?.confirmPassword}
+				/>
 
-			<button
-				class="mt-1.5 h-12 press cursor-pointer rounded-md bg-accent font-bold text-on-accent
-					focus-ring transition-colors duration-150 hover:bg-accent-hover"
-				type="submit"
-			>
-				Create account
-			</button>
-		</form>
+				{#if error}
+					<p class="m-0 text-xs text-danger" transition:pop={{ from: 0.98 }}>{error}</p>
+				{/if}
 
-		<p class="mt-6 mb-0 text-center text-2xs text-ink-3">
-			Already have an account?
-			<a class="rounded-xs font-bold text-ink-2 focus-ring hover:text-ink" href={resolve('/login')}
-				>Sign in</a
-			>
-		</p>
+				<button
+					class="mt-1.5 h-12 press cursor-pointer rounded-md bg-accent font-bold text-on-accent
+						focus-ring transition-colors duration-150 hover:bg-accent-hover"
+					type="submit"
+				>
+					Create account
+				</button>
+			</form>
+
+			<p class="mt-6 mb-0 text-center text-2xs text-ink-3">
+				Already have an account?
+				<a
+					class="rounded-xs font-bold text-ink-2 focus-ring hover:text-ink"
+					href={resolve('/login')}>Sign in</a
+				>
+			</p>
+		{/if}
 	</section>
 </main>

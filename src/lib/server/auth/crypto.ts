@@ -43,6 +43,20 @@ export function equalConstantTime(left: string, right: string): boolean {
 	return difference === 0;
 }
 
+export interface PasswordRecord {
+	salt: string;
+	hash: string;
+	iterations: number;
+}
+
+export async function createPasswordRecord(password: string): Promise<PasswordRecord> {
+	const salt = encodeBase64Url(
+		crypto.getRandomValues(new Uint8Array(authPolicy.password.pbkdf2.saltLengthBytes))
+	);
+	const hash = await derivePassword(password, salt, authPolicy.password.pbkdf2.iterations);
+	return { salt, hash, iterations: authPolicy.password.pbkdf2.iterations };
+}
+
 export async function derivePassword(
 	password: string,
 	salt: string,

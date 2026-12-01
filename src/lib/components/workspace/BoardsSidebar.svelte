@@ -277,6 +277,11 @@
 			<!-- The username already sits on the workspace card above; repeating
 			     it here only crowded the row it shares with Log out. -->
 			<span class="min-w-0 flex-1 truncate text-2xs text-ink-2">Private workspace</span>
+			<a
+				class="press cursor-pointer rounded-xs px-1.5 py-1 text-2xs whitespace-nowrap
+					text-ink-2 focus-ring transition-colors duration-150 hover:text-ink"
+				href={resolve('/account')}>Account</a
+			>
 			<form class="flex-none" method="POST" action="/logout">
 				<button
 					class="press cursor-pointer rounded-xs px-1.5 py-1 text-2xs whitespace-nowrap

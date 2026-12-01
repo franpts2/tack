@@ -5,7 +5,7 @@ export async function signIn(page: Page): Promise<void> {
 	await expect(page).toHaveURL(/\/login$/);
 	await page.waitForLoadState('networkidle');
 	await page.getByLabel('Username').fill('janedoe');
-	await page.getByLabel('Password').fill('Tack-Janedoe-Dev-2026!');
+	await page.getByLabel('Password', { exact: true }).fill('Tack-Janedoe-Dev-2026!');
 	await page.getByRole('button', { name: 'Open workspace' }).click();
 	await expect(page).toHaveURL('/');
 	await page.waitForLoadState('networkidle');

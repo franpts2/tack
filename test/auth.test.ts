@@ -63,9 +63,11 @@ describe('D1 authentication', () => {
 		const token = await createSession(platform, user!);
 
 		await expect(
-			loadLoginPage({ cookies: cookiesWithSession(token), platform } as Parameters<
-				typeof loadLoginPage
-			>[0])
+			loadLoginPage({
+				cookies: cookiesWithSession(token),
+				platform,
+				url: new URL('https://tack.test/login')
+			} as Parameters<typeof loadLoginPage>[0])
 		).rejects.toMatchObject({ status: 303, location: '/' });
 	});
 

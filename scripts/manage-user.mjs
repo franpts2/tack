@@ -243,6 +243,7 @@ async function resetPassword(username, target) {
 			password_salt = ${sqlString(salt)},
 			password_hash = ${sqlString(hash)},
 			password_iterations = ${authPolicy.password.pbkdf2.iterations},
+			recovery_code_hash = NULL,
 			session_version = session_version + 1
 		WHERE id = ${sqlString(user.id)} AND session_version = ${user.session_version};
 		DELETE FROM sessions

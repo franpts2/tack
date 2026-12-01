@@ -5,6 +5,7 @@ declare global {
 		interface Locals {
 			userId: string;
 			username: string;
+			sessionVersion: number;
 		}
 
 		interface Platform {

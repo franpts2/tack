@@ -10,6 +10,7 @@ import {
 	sessionCookieOptions
 } from '$lib/server/auth';
 import { authPolicy } from '$lib/server/auth-policy.js';
+import { loginSchema, toFieldErrors } from '$lib/server/auth/form-schemas';
 import { hasMediaType } from '$lib/server/http';
 import { readRequestText, RequestBodyTooLargeError } from '$lib/server/request-body';
 import { error, fail, redirect } from '@sveltejs/kit';
@@ -42,18 +43,17 @@ export const actions: Actions = {
 				: fail(400, { incorrect: true, username: '' });
 		}
 		const form = new URLSearchParams(formBody);
-		const submittedUsername = form.get('username') ?? '';
-		const password = form.get('password');
-		if (
-			password === null ||
-			submittedUsername.length > authPolicy.username.maxSubmittedLength ||
-			password.length > authPolicy.password.maxLength
-		) {
+		const parsed = loginSchema.safeParse({
+			username: form.get('username') ?? '',
+			password: form.get('password') ?? ''
+		});
+		if (!parsed.success) {
 			return fail(400, {
-				incorrect: true,
-				username: submittedUsername.slice(0, authPolicy.username.maxSubmittedLength)
+				fieldErrors: toFieldErrors(parsed.error.issues),
+				username: (form.get('username') ?? '').slice(0, authPolicy.username.maxSubmittedLength)
 			});
 		}
+		const { username: submittedUsername, password } = parsed.data;
 
 		let clientId: string | undefined;
 		try {

@@ -1,7 +1,8 @@
 import { dev } from '$app/environment';
 import { authPolicy } from '../auth-policy.js';
-import { developmentAccount, developmentUserId, normalizeUsername } from './configuration';
-import { derivePassword, encodeBase64Url, equalConstantTime, sha256 } from './crypto';
+import { normalizeUsername } from './configuration';
+import { derivePassword, encodeBase64Url, equalConstantTime } from './crypto';
+import { findDevelopmentAccountByName, verifyDevelopmentPassword } from './development-accounts';
 import type { AuthenticatedUser } from './types';
 
 interface UserRow {
@@ -18,14 +19,6 @@ const fallbackPasswordRecord = Object.freeze({
 	hash: encodeBase64Url(new Uint8Array(authPolicy.password.pbkdf2.derivedKeyLengthBytes)),
 	iterations: authPolicy.password.pbkdf2.iterations
 });
-
-async function developmentPasswordMatches(password: string): Promise<boolean> {
-	const [input, expected] = await Promise.all([
-		sha256(password),
-		sha256(developmentAccount.password)
-	]);
-	return equalConstantTime(input, expected);
-}
 
 export async function authenticateAccount(
 	platform: App.Platform | undefined,
@@ -62,12 +55,15 @@ export async function authenticateAccount(
 			: undefined;
 	}
 
-	if (
-		dev &&
-		username === developmentAccount.username &&
-		(await developmentPasswordMatches(password))
-	) {
-		return { id: developmentUserId, username, sessionVersion: 1 };
+	if (dev) {
+		const account = await findDevelopmentAccountByName(username);
+		if (account && (await verifyDevelopmentPassword(account, password))) {
+			return {
+				id: account.id,
+				username: account.username,
+				sessionVersion: account.sessionVersion
+			};
+		}
 	}
 
 	await derivePassword(

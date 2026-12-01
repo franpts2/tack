@@ -21,8 +21,9 @@ Named for the small pin that holds paper in place, **Tack** is a private spatial
 workspace for thinking in boards rather than lists.
 
 **Status:** live — multiple boards per account, freeform and stacked sections, and
-revision-aware autosave backed by D1. It is deliberately single-user per workspace:
-no public boards, sharing, collaboration or attachments.
+revision-aware autosave backed by D1. Accounts are self-serve from the sign-in
+screen, while every workspace stays private and single-user: no public boards,
+sharing, collaboration or attachments.
 
 ## About
 
@@ -51,8 +52,14 @@ newer work.
 - **Revision-aware autosave** — dirty state is debounced into a snapshot and saved
   with an expected revision; retries are idempotent and divergent writes surface a
   conflict instead of clobbering data.
+- **Self-serve accounts** — create an account from the sign-in screen, then sign in
+  to your own private workspace.
+- **Recovery codes and password changes** — save the one-time code shown at signup,
+  use it to reset a forgotten password, or rotate your password from the account
+  page while signed in.
 - **Hardened authentication** — salted PBKDF2-SHA256 passwords, hashed session
-  tokens, strict cookies and bounded login attempts.
+  tokens, hashed recovery codes, strict cookies, bounded login attempts and
+  separate registration and reset limits.
 - **Light and dark appearance** — follow the system or pin a preference; every
   colour is a `light-dark()` pair.
 - **Responsive workspace** — the sidebar becomes a drawer and the canvas tools move
@@ -64,15 +71,15 @@ newer work.
 
 ## Controls
 
-| Action | Control |
-| --- | --- |
-| Pan the board | Drag the canvas, or scroll |
-| Zoom | Pinch, the toolbar buttons, `+` / `-`, or `0` to fit |
-| Add a note or section | The tools at the bottom left |
-| Edit a note | Click it and type; `Enter` in a section title commits |
-| Select a note | Click it |
-| Delete a note | `Backspace` / `Delete` while selected |
-| Clear selection | `Escape` |
+| Action                | Control                                               |
+| --------------------- | ----------------------------------------------------- |
+| Pan the board         | Drag the canvas, or scroll                            |
+| Zoom                  | Pinch, the toolbar buttons, `+` / `-`, or `0` to fit  |
+| Add a note or section | The tools at the bottom left                          |
+| Edit a note           | Click it and type; `Enter` in a section title commits |
+| Select a note         | Click it                                              |
+| Delete a note         | `Backspace` / `Delete` while selected                 |
+| Clear selection       | `Escape`                                              |
 
 ## Live Demo
 
@@ -93,6 +100,9 @@ Username: janedoe
 Password: Tack-Janedoe-Dev-2026!
 ```
 
+You can also create additional accounts from `/register` in development. Those
+accounts and their workspaces are in-memory too and reset with the server.
+
 ## Technical Implementation
 
 **Tech Stack**
@@ -103,6 +113,7 @@ Password: Tack-Janedoe-Dev-2026!
 - Database: Cloudflare D1
 - Motion: `motion` springs and transitions
 - Cryptography: Web Crypto (PBKDF2-SHA256, SHA-256)
+- Validation: Zod
 - Build tool: Vite 8
 - Testing: Vitest, Cloudflare Workers test pool and Playwright
 
@@ -113,7 +124,8 @@ tack/
 ├── docs/
 │   └── architecture.md  ← request flow, module boundaries, persistence, security
 ├── migrations/
-│   └── 0001_initial.sql
+│   ├── 0001_initial.sql
+│   └── 0002_recovery_codes.sql
 ├── scripts/
 │   ├── generate-worker-types.mjs
 │   └── manage-user.mjs
@@ -126,7 +138,7 @@ tack/
 │   │   │   └── workspace/   ← sidebar and topbar chrome
 │   │   ├── motion/          ← springs, transitions, focus trap
 │   │   ├── server/
-│   │   │   ├── auth/        ← accounts, crypto, sessions, rate limits
+│   │   │   ├── auth/        ← accounts, crypto, passwords, recovery codes, schemas, sessions
 │   │   │   └── workspace.ts ← D1 reads and revision writes
 │   │   ├── board.ts         ← domain types and closed value sets
 │   │   ├── board-layout.ts  ← projection, layout mutation, viewport fitting
@@ -136,8 +148,11 @@ tack/
 │   │   ├── workspace-policy.ts
 │   │   └── workspace-schema.ts
 │   ├── routes/
+│   │   ├── account/         ← signed-in password change
 │   │   ├── api/workspace/   ← authenticated workspace endpoint
+│   │   ├── forgot-password/ ← recovery-code reset
 │   │   ├── login/
+│   │   ├── register/
 │   │   ├── +layout.svelte
 │   │   ├── +page.server.ts
 │   │   └── +page.svelte
@@ -146,7 +161,7 @@ tack/
 │   └── hooks.server.ts
 ├── static/
 ├── test/
-│   ├── e2e/                 ← auth, board and mobile browser tests
+│   ├── e2e/                 ← auth, recovery, board and mobile browser tests
 │   └── *.test.ts            ← domain, sync, auth and D1 tests
 ├── worker-configuration.d.ts
 ├── package.json
@@ -206,7 +221,10 @@ npm run user:create -- johndoe --local
 
 ## Account Management
 
-Every command requires an explicit `--local` or `--remote` target:
+Accounts can register themselves from the sign-in screen. New accounts receive a
+one-time recovery code for `/forgot-password`, and signed-in users can rotate their
+password and code from `/account`. The CLI remains for administrative creation and
+recovery. Every command requires an explicit `--local` or `--remote` target:
 
 ```bash
 npm run user:create -- johndoe --remote
@@ -241,6 +259,8 @@ and `CLOUDFLARE_ACCOUNT_ID`.
 - [x] Pan, zoom, keyboard controls and fit-to-content
 - [x] Revision-aware autosave with retries and conflict detection
 - [x] Hardened authentication, session revocation and login rate limits
+- [x] Self-serve account registration
+- [x] Recovery codes, self-serve password reset and signed-in password changes
 - [x] Responsive layout, light/dark themes and browser coverage
 - [x] Deployment to Cloudflare Workers with D1
 - [ ] Search across boards and notes

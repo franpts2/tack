@@ -54,6 +54,6 @@
 		"wrangler": "^4.97.0"
 	},
 	"dependencies": {
-		"motion": "^13.4.1"
+		"motion": "^15.0.1"
 	}
 }
